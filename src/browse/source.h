@@ -174,6 +174,10 @@ public:
   virtual bool CanSearch(const std::string& /*folder_id*/) const {
     return false;
   }
+  // When CanSearch() says no from 'folder_id' but there is something to
+  // say about it (where it could, what to do instead): that, for the user.
+  // "" (the default) leaves Search out of the menu. Cheap; main thread.
+  virtual std::string SearchHint(const std::string& /*folder_id*/) const { return {}; }
 
   // Asks the source's backend for content matching 'query' (as opposed to
   // the app's own filter, which only narrows what is listed) and lists the

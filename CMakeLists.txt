@@ -117,7 +117,10 @@ if(NOT ORBIS)
     add_executable(jtplay-tests
         tests/unit_tests.cpp
         src/library.cpp
+        src/browse/dlna_source.cpp
         src/browse/fs_source.cpp
+        src/upnp/dlna.cpp
+        src/upnp/ssdp.cpp
         src/upnp/http.cpp
         src/net/http_client.cpp
     )

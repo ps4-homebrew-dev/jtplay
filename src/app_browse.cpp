@@ -1425,8 +1425,11 @@ void App::OpenMenu() {
       }});
     if (filtered)
       AddMenuItem({"Clear filter", nullptr, [this](int) { ClearFilter(); }});
+    // (Also where it cannot, when the source has a word to say why: better
+    // that than a button that is just not there.)
     if (current_source_ && !path_.empty() &&
-        current_source_->CanSearch(path_[SearchScope()].id))
+        (current_source_->CanSearch(path_[SearchScope()].id) ||
+         !current_source_->SearchHint(path_[SearchScope()].id).empty()))
       AddMenuButton({icon::kSearch, everything ? "Search all sources\u2026" : "Search\u2026",
                      [this] { OpenSearch(); }});
     AddMenuButton({icon::kFilter, filtered ? "Filter (on)\u2026" : "Filter\u2026",
@@ -2256,7 +2259,8 @@ void App::OpenSearch() {
       FullscreenPlayback() || bind_photo_)
     return;
   if (!current_source_->CanSearch(path_[SearchScope()].id)) {
-    ShowToast("This source cannot search", icon::kSearch);
+    const std::string hint = current_source_->SearchHint(path_[SearchScope()].id);
+    ShowToast(hint.empty() ? "This source cannot search" : hint, icon::kSearch);
     return;
   }
   // "Search Podcasts"; under Favorites it is the favorite's own source that

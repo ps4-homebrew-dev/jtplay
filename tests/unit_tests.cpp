@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "browse/dlna_source.h"
 #include "browse/fs_source.h"
 #include "library.h"
 #include "upnp/http.h"
@@ -192,6 +193,33 @@ void TestAdopt(const std::string& scratch) {
   ::rmdir(root.c_str());
 }
 
+void TestDlnaSearchOffered() {
+  // A server that searches by title: everywhere.
+  upnp::MediaServer native;
+  native.model = "MiniDLNA";
+  native.search_caps = "dc:creator,dc:title,upnp:album";
+  browse::DlnaSource a(native);
+  CHECK(a.CanSearch("0"));
+
+  // Kodi, which searches by kind only: its library lists, from the top too.
+  upnp::MediaServer kodi;
+  kodi.model = "XBMC Foundation Kodi";
+  kodi.search_caps = "upnp:class";
+  browse::DlnaSource k(kodi);
+  CHECK(k.CanSearch("0"));
+  CHECK(k.SearchHint("0").empty());
+
+  // Any other: its folders are walked, but not the whole server from the
+  // top, which says why instead.
+  upnp::MediaServer plain;
+  plain.model = "Some Server";
+  browse::DlnaSource p(plain);
+  CHECK(!p.CanSearch("0"));
+  CHECK(!p.SearchHint("0").empty());
+  CHECK(p.CanSearch("64"));
+  CHECK(p.SearchHint("64").empty());
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -200,6 +228,7 @@ int main(int argc, char** argv) {
   TestUrl();
   TestRenameSource();
   TestAdopt(scratch);
+  TestDlnaSearchOffered();
   if (g_failures) {
     std::fprintf(stderr, "%d check(s) failed\n", g_failures);
     return 1;
