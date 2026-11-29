@@ -56,7 +56,8 @@ tabs.
 
 The options menu on the Sources tab has the buttons **Search...** and
 **Refresh** (also in the list's options menu, as *Search all sources...* and
-*Refresh*; square on the tab refreshes too). Refresh looks for every source again; Search
+*Refresh*; square on the tab refreshes too). Refresh looks for every source again (a media server switched on later,
+or off, is noticed by itself as it announces it); Search
 (or Ctrl+S on the list) searches everything at once: your library by name
 (Continue watching, what you played lately and Favorites), then every
 source that can search, most used first, all of them side by side so the
@@ -86,12 +87,16 @@ The sort is remembered between sessions.
 
 Moving past the last row of a list (or the last row of the grid) wraps
 around to the first, and the other way round, once all of it is there:
-while there is more to load, down goes on to Load more and loads it. Left opens the options menu
+while there is more to load, down goes on to Load more and loads it (it
+says how many are listed so far; a media server's folder comes a thousand at
+a time, and one that broke off part-way also ends in Load more, which asks
+for the rest). Left opens the options menu
 (in the grid: from the first tile of a row) and right moves the focus to
 the scroll bar (in the grid: from the last tile of a row), when there is
 more than fits on the screen: there up and down move a page (three rows
 of the grid), whatever the list is sorted by. Left, select or back return
-to the list.
+to the list. Until left has opened the options menu a few times, the head
+of the list says so ("‹ Options").
 
 A source opens where it was left: in the folder it was left in, on the
 entry it was left on, with the folders above it in the path (listed as
@@ -160,7 +165,10 @@ backend for content that is not listed, and is only there for those. The
 podcast plugin searches all of Apple Podcasts in the country you are in,
 not just its chart, and SVT
 Play searches its whole catalogue (shows, episodes, clips and genres), and
-Pluto TV everything its region can watch (channels, films and series). What the
+Pluto TV everything its region can watch (channels, films and series). A media
+server that can search (MiniDLNA, Jellyfin, Plex, ...) searches from the folder
+on screen down (from its top: all of it), by title and, where the server can,
+by artist, album and genre too. What the
 backend finds is a folder of its own that sorts, filters, plays and takes
 favorites like any other, and back returns to the folder, with the selection
 where it was. Searching from the hits searches again; Refresh asks again. **Save search...** in the options menu of the results
@@ -270,7 +278,8 @@ way out of it: back, step by step (from a list to Home, from the rows to
 the video), as on any remote; or selecting the
 Now playing card or the item that is playing, or the options menu's
 **Back to full screen** button. The stop button
-of the controls, holding back in full screen, the options menu's **Stop
+of the controls, holding back in full screen (a bar fills while it is held;
+let go before it is full and it is back to the menus), the options menu's **Stop
 playback** button, a remote's stop key or X on a keyboard stops it.
 
 The bar along the bottom has the title and, on the right, elapsed and total
@@ -407,7 +416,9 @@ next audio track) and subtitle (the next subtitle track, F1 on a keyboard)
 keys work on playback too. Its menu (or display) key arrives as F4 and is
 options, as the disc menu key (F10) is: in full screen, that shows or hides
 the bar. Since not every remote has an options key, nor every TV passes it
-on, holding OK (Return) for a moment is options too. What a TV remote
+on, holding OK (Return) for a moment is options too -- until an options
+key has been pressed: from then on, for the session, OK acts the moment it
+is pressed rather than when it is let go. What a TV remote
 connected over HDMI-CEC sends depends on the console and the TV; Settings
 > Show input shows it.
 

@@ -169,6 +169,9 @@
 						<span class="eyebrow" data-if="filter_text == '' && browse_error == '' && !(entry_count == 0 && browse_loading)">{{item_count}} {{item_count == 1 ? 'item' : 'items'}}{{has_more ? ' so far' : ''}}</span>
 						<span class="eyebrow" data-if="filter_text != ''">&#xE155; {{filter_text}}  ·  {{item_count}} of {{entry_total}}{{has_more ? ' so far' : ''}}</span>
 						<span class="spacer"/>
+						<!-- Left opening the options menu is found by nobody alone: said
+						     here until it has been used a few times (App::NoteMenuFromLeft). -->
+						<span class="options-hint" data-if="options_hint && item_count > 0">&#x2039; Options</span>
 						<span class="sort" data-if="item_count > 0">{{sort_label}}</span>
 						<span class="position" data-if="item_count > 0 && sel_entry < item_count">{{sel_entry + 1}} / {{item_count}}</span>
 					</div>
@@ -533,6 +536,13 @@
 		<div id="search" data-if="search_open">
 			<div class="menu-title">{{search_title}}</div>
 			<input id="search-input" type="text" maxlength="100"/>
+		</div>
+
+		<!-- Back held in full screen: how near it is to stopping. -->
+		<div id="hold-stop" data-if="back_hold != ''">
+			<span class="hold-stop-icon">&#xE087;</span>
+			<span class="hold-stop-text">Keep holding to stop</span>
+			<div class="hold-stop-bar"><div class="hold-stop-fill" data-style-width="back_hold == '' ? '0%' : back_hold"/></div>
 		</div>
 
 		<!-- Notification in the corner. -->

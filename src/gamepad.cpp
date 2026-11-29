@@ -58,6 +58,14 @@ bool IsOk(SDL_Keycode sym) {
   return sym == SDLK_RETURN || sym == SDLK_KP_ENTER;
 }
 
+// The keys that are options themselves (see the guide's controls).
+bool IsOptions(SDL_Keycode sym) {
+  return sym == SDLK_APPLICATION || sym == SDLK_MENU || sym == SDLK_F4 || sym == SDLK_F10;
+}
+
+// One of those seen this session: OK held is not options any more.
+bool options_key_seen = false;
+
 KeyIdentifier ButtonKey(Uint8 button) {
   switch (button) {
   case SDL_CONTROLLER_BUTTON_A:             return Rml::Input::KI_RETURN;
@@ -246,6 +254,20 @@ bool HandleEvent(Rml::Context* context, const SDL_Event& event) {
 }
 
 Hold HoldOk(const SDL_Event& event, SDL_Event* press) {
+  // A remote (or keyboard) with an options key of its own has no need of
+  // OK held for it, and every OK on it would wait for its release; once
+  // one has been pressed, OK is plain OK again, at once.
+  if (event.type == SDL_KEYDOWN && IsOptions(event.key.keysym.sym)) {
+    options_key_seen = true;
+    if (ok_pending) {
+      ok_pending = false; // what was held back goes out as it was
+      *press = ok_press;
+      return Hold::kReplay;
+    }
+  }
+  if (options_key_seen && !ok_pending && ok_fired == SDLK_UNKNOWN)
+    return Hold::kPass;
+
   switch (event.type) {
   case SDL_KEYDOWN:
     if (IsOk(event.key.keysym.sym)) {

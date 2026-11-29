@@ -301,7 +301,7 @@ body.behind #shell {
 .osd-live {
 	margin-left: 10px;
 	padding: 3px 9px 3px 12px; /* the letter spacing pads the right already */
-	font-size: 19px;
+	font-size: 20px;
 	font-weight: bold;
 	letter-spacing: 3px;
 	color: #ffffff;
@@ -353,7 +353,7 @@ body.behind #shell {
 .osd-track {
 	margin-left: 10px;
 	padding: 3px 12px;
-	font-size: 19px;
+	font-size: 22px;
 	color: #aab6cc;
 	background-color: #ffffff12;
 	border-radius: 6px;
@@ -544,7 +544,7 @@ body.behind #shell {
 .np-track {
 	margin-top: 14px;
 	padding: 3px 12px;
-	font-size: 18px;
+	font-size: 22px;
 	color: #aab6cc;
 	background-color: #ffffff12;
 	border-radius: 6px;
@@ -598,7 +598,7 @@ body.behind #shell {
 
 .np-live {
 	margin-left: 14px;
-	font-size: 18px;
+	font-size: 20px;
 	font-weight: bold;
 	letter-spacing: 3px;
 	color: #4dd6b8;
@@ -626,7 +626,7 @@ body.behind #shell {
 
 .np-next-label {
 	margin-right: 14px;
-	font-size: 16px;
+	font-size: 20px;
 	font-weight: bold;
 	letter-spacing: 3px;
 	color: #4dd6b8;
@@ -806,7 +806,7 @@ body.behind #shell {
 }
 
 .upnext-label {
-	font-size: 18px;
+	font-size: 20px;
 	font-weight: bold;
 	letter-spacing: 3px;
 	color: #4dd6b8;

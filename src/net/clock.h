@@ -22,6 +22,20 @@ constexpr int64_t kToleranceSec = 60;
 
 inline int64_t Now() { return (int64_t)std::time(nullptr) + skew.load(); }
 
+// No time learned from a server may be before this program was built (nor
+// absurdly far after): the Date header that a clock is set by may come over
+// a connection whose certificate could not be checked yet (that is the
+// point), so whoever sits on the network could otherwise wind the clock
+// back to when a stolen, long expired certificate was still valid.
+#ifdef JTPLAY_BUILD_EPOCH
+constexpr int64_t kEarliest = JTPLAY_BUILD_EPOCH;
+#else
+constexpr int64_t kEarliest = 1735689600; // 2025-01-01
+#endif
+constexpr int64_t kLatest = kEarliest + 30ll * 365 * 24 * 3600;
+
+inline bool Plausible(int64_t epoch) { return epoch >= kEarliest && epoch <= kLatest; }
+
 } // namespace netclock
 
 #endif

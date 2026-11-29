@@ -121,6 +121,14 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
 
   for (util::Worker& lane : lanes_)
     lane.Start();
+  // Without it (port 1900 taken, no multicast) there is still the search,
+  // and Refresh.
+  if (!ssdp_listener_.Start([this](const std::string& udn, bool alive) {
+        std::lock_guard<std::mutex> lock(ssdp_mutex_);
+        if (ssdp_news_.size() < 256)
+          ssdp_news_.emplace_back(udn, alive);
+      }))
+    std::fprintf(stderr, "ssdp: not listening for media servers coming and going\n");
   {
     std::lock_guard<std::mutex> lock(art_mutex_);
     art_running_ = true;
@@ -131,6 +139,7 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
   for (int i = 0; i < kArtThreads; i++)
     art_threads_.emplace_back(&App::ArtworkMain, this);
 
+  Set("options_hint", bind_options_hint_, options_hint_left_ > 0);
   Set("view_mode", bind_view_mode_,
       Rml::String(view_mode_ == ViewMode::Grid ? "grid" : "list"));
   // JTPLAY_INPUT_LOG=1: Settings > Show input from the start.
@@ -144,6 +153,7 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
 }
 
 void App::Shutdown() {
+  ssdp_listener_.Stop(); // its callback captures 'this' too
   // Stop the workers first; their tasks capture 'this'. Whatever they are
   // waiting on is told to give up, so quitting does not wait out a server.
   net::Cancel(browse_cancel_);
@@ -252,6 +262,8 @@ void App::LoadSettings() {
       screensaver_sec_ = std::max(0.0, std::atof(value.c_str()));
     } else if (key == "mem_overlay") {
       mem_overlay_ = value == "1";
+    } else if (key == "options_hint") {
+      options_hint_left_ = std::max(0, std::atoi(value.c_str()));
     } else if (key == "sub_scale") {
       player_->SetSubtitleScale(std::clamp(std::atof(value.c_str()), 0.5, 2.5));
     } else if (key.compare(0, 7, "plugin.") == 0) {
@@ -284,7 +296,8 @@ void App::SaveSettings() {
       << "audio_lang=" << audio_lang_ << "\n"
       << "sub_lang=" << sub_lang_ << "\n"
       << "screensaver=" << screensaver_sec_ << "\n"
-      << "mem_overlay=" << (mem_overlay_ ? 1 : 0) << "\n";
+      << "mem_overlay=" << (mem_overlay_ ? 1 : 0) << "\n"
+      << "options_hint=" << options_hint_left_ << "\n";
   for (const auto& setting : plugin_settings_->All())
     out << "plugin." << setting.first << "=" << setting.second << "\n";
   // Whole or not at all: a console switched off mid-write must not come
@@ -299,6 +312,26 @@ void App::SaveSettings() {
   };
   if (!lanes_[(int)Lane::Disk].Post(write))
     write();
+}
+
+// A server that came up and is not listed, or went and is: the network is
+// searched again (once for a burst of them, and not while a search runs).
+// An alive from one listed already, as each sends now and then, is not.
+void App::NoteSsdpNews(double now) {
+  std::vector<std::pair<std::string, bool>> news;
+  {
+    std::lock_guard<std::mutex> lock(ssdp_mutex_);
+    news.swap(ssdp_news_);
+  }
+  for (const auto& [udn, alive] : news)
+    if (alive != (registry_.Find("dlna:" + udn) != nullptr))
+      ssdp_rescan_due_ = true;
+  GroupScan& scan = scans_[(int)browse::Source::Group::Network];
+  if (!ssdp_rescan_due_ || scan.running || now < ssdp_rescan_after_)
+    return;
+  ssdp_rescan_due_ = false;
+  ssdp_rescan_after_ = now + 10.0;
+  StartDiscovery(browse::Source::Group::Network);
 }
 
 // ---------------------------------------------------------------------------
@@ -598,6 +631,8 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
   ctor.Bind("watch_next", &bind_watch_next_);
   ctor.Bind("watch_seek", &bind_watch_seek_);
   ctor.Bind("watch_seek_at", &bind_watch_seek_at_);
+  ctor.Bind("back_hold", &bind_back_hold_);
+  ctor.Bind("options_hint", &bind_options_hint_);
   ctor.Bind("watch_progress", &bind_watch_progress_);
   ctor.Bind("watch_chapter", &bind_watch_chapter_);
   ctor.Bind("chapter_marks", &chapter_marks_);
@@ -641,6 +676,7 @@ void App::Update() {
   UpdateMemoryOverlay(now);
 
   RunReplies();
+  NoteSsdpNews(now);
 
   // Favorites or progress changed (here or in a worker reply): bring the
   // views that show them up to date, and save now and then.
@@ -695,6 +731,37 @@ void App::Update() {
       if (bind_fullscreen_)
         StopPlayback();
     }
+  }
+
+  // Back held in full screen: a bar filling up to the stop, once it is
+  // clearly held and not pressed (a press goes back to the menus).
+  {
+    Rml::String hold;
+    const double held = now - back_down_at_;
+    if (back_held_ && bind_fullscreen_ && held >= kHoldShowSec) {
+      char pct[16];
+      std::snprintf(pct, sizeof(pct), "%d%%",
+                    (int)std::min(100.0, 100.0 * held / kHoldStopSec));
+      hold = pct;
+    }
+    Set("back_hold", bind_back_hold_, hold);
+  }
+
+  // An item that takes its time to open (a slow server, a plugin minting
+  // its URL): after a few seconds, that it is still being opened, for how
+  // long, and how to give up on it -- not just the dots by the clock.
+  if (launch_request_ && !launch_behind_ && now - launch_started_at_ >= kSlowOpenSec) {
+    char text[64];
+    std::snprintf(text, sizeof(text), " \u2013 %d s. Back to cancel",
+                  (int)(now - launch_started_at_));
+    const std::string toast = "Opening " + DisplayName(launch_entry_) + text;
+    if (bind_toast_ != toast)
+      ShowToast(toast, icon::kResume);
+    launch_toast_ = toast;
+  } else if (!launch_toast_.empty()) {
+    if (bind_toast_ == launch_toast_)
+      Set("toast", bind_toast_, Rml::String()); // opened (or not): it is over
+    launch_toast_.clear();
   }
 
   if (!bind_toast_.empty() && now > toast_deadline_)

@@ -24,6 +24,7 @@
 
 #include "artcache.h"
 #include "net/http_client.h"
+#include "util/image_size.h"
 
 
 #ifndef JTPLAY_VERSION
@@ -456,7 +457,9 @@ std::string FetchScaled(const std::string& uri, int size) {
 
   const std::string original = Fetch(uri);
   std::string result;
-  if (!original.empty()) {
+  if (!original.empty() && util::ImageFileTooLarge(original)) {
+    std::fprintf(stderr, "artcache: %s is too large a picture to show\n", uri.c_str());
+  } else if (!original.empty()) {
     if (SDL_Surface* loaded = IMG_Load(original.c_str())) {
       const int orientation = ExifOrientation(original);
       const int w = loaded->w, h = loaded->h;
@@ -598,6 +601,8 @@ std::string Fetch(const std::string& uri) {
 }
 
 std::string EdgeColor(const std::string& path) {
+  if (util::ImageFileTooLarge(path))
+    return {};
   SDL_Surface* loaded = IMG_Load(path.c_str());
   if (!loaded)
     return {};

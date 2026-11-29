@@ -23,8 +23,9 @@ namespace browse {
 class JsSource : public Source {
 public:
   // Takes ownership of 'source' (a reference to the source object).
-  JsSource(JsPluginPtr plugin, JSValue source, std::string name, std::string detail,
-           std::string icon, std::string image, std::string root, bool can_search);
+  JsSource(JsPluginPtr plugin, JSValue source, std::string name, std::string id,
+           std::string detail, std::string icon, std::string image, std::string root,
+           bool can_search);
   ~JsSource() override;
 
   const std::string& Name() const override { return name_; }
@@ -33,6 +34,7 @@ public:
   const std::string& Image() const override { return image_; }
   std::string RootId() const override { return root_; }
   std::string Key() const override;
+  std::vector<std::string> FormerKeys() const override;
 
   bool Browse(const std::string& id, Listing& out, std::string& error) override;
   // browse(id, next): a script that lists a folder in pages returns
@@ -64,6 +66,7 @@ private:
   JsPluginPtr plugin_;
   JSValue source_;
   std::string name_;
+  std::string id_; // the source's "id", else its name: part of Key()
   std::string detail_;
   std::string icon_;
   std::string image_;

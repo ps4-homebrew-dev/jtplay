@@ -180,6 +180,22 @@ void Rewrite(const JsPlugin* plugin, net::HttpClient::Request& req) {
   }
 }
 
+constexpr const char* kOutOfTime =
+  "http: the plugin's call has run out of time for more requests";
+
+// A request may take no longer than what is left of the call it is made in
+// (JsPlugin::kCallWallMs). False when nothing is left.
+bool Bound(JsPlugin* plugin, net::HttpClient::Request& req) {
+  const long left = plugin->WallRemainingMs();
+  if (left <= 0)
+    return true; // no call running: nothing to bound it by
+  if (left <= 1)
+    return false;
+  if (req.deadline_ms <= 0 || req.deadline_ms > left)
+    req.deadline_ms = left;
+  return true;
+}
+
 // Runs 'work' (a blocking transfer) without charging its time to the
 // script watchdog: waiting on a slow server is not a runaway loop.
 template <typename Work>
@@ -198,6 +214,8 @@ JSValue Perform(JSContext* ctx, Call& call) {
 
   call.req.max_bytes = std::min(call.req.max_bytes, kMaxResponseBytes);
   Rewrite(plugin, call.req);
+  if (!Bound(plugin, call.req))
+    return ThrowError(ctx, kOutOfTime);
 
   net::HttpClient::Response res;
   std::string error;
@@ -282,6 +300,8 @@ JSValue HttpAll(JSContext* ctx, JSValue, int argc, JSValue* argv) {
     call.req.max_bytes = std::min({call.req.max_bytes, kMaxResponseBytes,
                                    kMaxBatchBytes / (size_t)std::max<int64_t>(n, 1)});
     Rewrite(plugin, call.req);
+    if (!Bound(plugin, call.req))
+      return ThrowError(ctx, kOutOfTime);
     requests.push_back(call.req);
   }
 

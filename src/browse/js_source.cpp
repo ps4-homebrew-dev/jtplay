@@ -252,9 +252,10 @@ bool FileStamp(const std::string& path, int64_t& mtime, int64_t& size) {
 // JsSource
 // ---------------------------------------------------------------------------
 
-JsSource::JsSource(JsPluginPtr plugin, JSValue source, std::string name, std::string detail,
-                   std::string icon, std::string image, std::string root, bool can_search)
-  : plugin_(std::move(plugin)), source_(source), name_(std::move(name)),
+JsSource::JsSource(JsPluginPtr plugin, JSValue source, std::string name, std::string id,
+                   std::string detail, std::string icon, std::string image, std::string root,
+                   bool can_search)
+  : plugin_(std::move(plugin)), source_(source), name_(std::move(name)), id_(std::move(id)),
     detail_(std::move(detail)),
     // A plugin names its icon as an emoji; the UI draws its own icons.
     icon_(icon::FromEmoji(icon)), image_(std::move(image)), root_(std::move(root)),
@@ -266,8 +267,19 @@ JsSource::~JsSource() {
   plugin_->Release(source_);
 }
 
+// By the plugin's file name and the source's id: neither is shown, so
+// neither changes when a plugin renames or translates what it is called.
 std::string JsSource::Key() const {
-  return "js:" + plugin_->ProviderName() + "/" + name_;
+  return "js:" + plugin_->Id() + "/" + id_;
+}
+
+// Keys were once made of the names on display; what was kept under those
+// is moved over when the source is found (see App::StartDiscovery).
+std::vector<std::string> JsSource::FormerKeys() const {
+  const std::string old = "js:" + plugin_->ProviderName() + "/" + name_;
+  if (old == Key())
+    return {};
+  return {old};
 }
 
 // The first page only, to callers that want no more (a folder's preview,
@@ -279,7 +291,11 @@ bool JsSource::Browse(const std::string& id, Listing& out, std::string& error) {
 
 bool JsSource::BrowsePage(const std::string& id, const std::string& cursor, Listing& out,
                           std::string& next, std::string& error) {
-  std::lock_guard<std::mutex> lock(plugin_->mutex);
+  const std::unique_lock<std::mutex> lock = plugin_->Enter();
+  if (!lock.owns_lock()) {
+    error = net::kCancelledError;
+    return false;
+  }
   JSContext* ctx = plugin_->ctx;
 
   Ref arg(ctx, NewString(ctx, id));
@@ -301,7 +317,11 @@ bool JsSource::Search(const std::string& folder_id, const std::string& query, Li
 bool JsSource::SearchPage(const std::string& folder_id, const std::string& query,
                           const std::string& cursor, Listing& out, std::string& next,
                           std::string& error) {
-  std::lock_guard<std::mutex> lock(plugin_->mutex);
+  const std::unique_lock<std::mutex> lock = plugin_->Enter();
+  if (!lock.owns_lock()) {
+    error = net::kCancelledError;
+    return false;
+  }
   JSContext* ctx = plugin_->ctx;
 
   Ref q(ctx, NewString(ctx, query));
@@ -316,7 +336,11 @@ bool JsSource::SearchPage(const std::string& folder_id, const std::string& query
 }
 
 bool JsSource::Resolve(const Entry& entry, Playable& out, std::string& error) {
-  std::lock_guard<std::mutex> lock(plugin_->mutex);
+  const std::unique_lock<std::mutex> lock = plugin_->Enter();
+  if (!lock.owns_lock()) {
+    error = net::kCancelledError;
+    return false;
+  }
   JSContext* ctx = plugin_->ctx;
 
   Ref id(ctx, NewString(ctx, entry.id));
@@ -346,7 +370,11 @@ bool DiscoverJsSources(const JsPluginPtr& plugin, std::vector<SourcePtr>& out,
 
   std::vector<SourcePtr> found;
 
-  std::lock_guard<std::mutex> lock(plugin->mutex);
+  const std::unique_lock<std::mutex> lock = plugin->Enter();
+  if (!lock.owns_lock()) {
+    error = net::kCancelledError;
+    return false;
+  }
   JSContext* ctx = plugin->ctx;
 
   JSValue result;
@@ -384,6 +412,9 @@ bool DiscoverJsSources(const JsPluginPtr& plugin, std::vector<SourcePtr>& out,
     const std::string icon = FieldString(ctx, item.get(), "icon", "\U0001F9E9");
     const std::string image = FieldString(ctx, item.get(), "image", "");
     const std::string root = FieldString(ctx, item.get(), "root", "/");
+    // What favorites and resume points are kept under: the source's own
+    // "id" when it has one, else its name (see JsSource::Key).
+    const std::string id = FieldString(ctx, item.get(), "id", name);
     // Looked up here, with the plugin's mutex held, so that asking
     // whether it can search later (on the main thread) never enters it.
     const bool can_search = HasFunction(ctx, item.get(), "search");
@@ -403,8 +434,8 @@ bool DiscoverJsSources(const JsPluginPtr& plugin, std::vector<SourcePtr>& out,
         ClearException(ctx);
     }
 
-    found.push_back(std::make_shared<JsSource>(plugin, item.release(), name, detail, icon, image,
-                                               root, can_search));
+    found.push_back(std::make_shared<JsSource>(plugin, item.release(), name, id, detail, icon,
+                                               image, root, can_search));
   }
 
   out.insert(out.end(), std::make_move_iterator(found.begin()),

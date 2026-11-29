@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <algorithm>
+#include <cerrno>
 #include <cctype>
 #include <chrono>
 #include <cstring>
@@ -158,6 +159,8 @@ std::vector<SsdpResult> SsdpSearch(int wait_ms, std::string& error) {
     if (left <= 0)
       break;
     const int pr = poll(pfds.data(), (nfds_t)pfds.size(), (int)left);
+    if (pr < 0 && errno != EINTR)
+      break; // would fail again at once: no spinning until the deadline
     if (pr <= 0)
       continue;
 
@@ -188,6 +191,114 @@ std::vector<SsdpResult> SsdpSearch(int wait_ms, std::string& error) {
   for (int fd : fds)
     close(fd);
   return results;
+}
+
+bool SsdpListener::Start(Changed changed) {
+  if (running_)
+    return true;
+  const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  if (fd < 0)
+    return false;
+  const int one = 1;
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+#ifdef SO_REUSEPORT
+  setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one));
+#endif
+  sockaddr_in any = {};
+  any.sin_family = AF_INET;
+  any.sin_port = htons(kSsdpPort);
+  any.sin_addr.s_addr = htonl(INADDR_ANY);
+  if (bind(fd, (sockaddr*)&any, sizeof(any)) != 0) {
+    close(fd);
+    return false;
+  }
+
+  // The group, on every interface that can have it.
+  bool joined = false;
+  ifaddrs* ifs = nullptr;
+  if (getifaddrs(&ifs) == 0) {
+    for (ifaddrs* ifa = ifs; ifa; ifa = ifa->ifa_next) {
+      if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET ||
+          !(ifa->ifa_flags & IFF_UP) || (ifa->ifa_flags & IFF_LOOPBACK) ||
+          !(ifa->ifa_flags & IFF_MULTICAST))
+        continue;
+      ip_mreq mreq = {};
+      inet_pton(AF_INET, kSsdpAddr, &mreq.imr_multiaddr);
+      mreq.imr_interface = ((sockaddr_in*)ifa->ifa_addr)->sin_addr;
+      joined |= setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) == 0;
+    }
+    freeifaddrs(ifs);
+  }
+  if (!joined) {
+    ip_mreq mreq = {};
+    inet_pton(AF_INET, kSsdpAddr, &mreq.imr_multiaddr);
+    mreq.imr_interface.s_addr = htonl(INADDR_ANY);
+    joined = setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) == 0;
+  }
+  if (!joined || pipe(wake_) != 0) {
+    close(fd);
+    return false;
+  }
+
+  fd_ = fd;
+  changed_ = std::move(changed);
+  running_ = true;
+  thread_ = std::thread(&SsdpListener::Main, this);
+  return true;
+}
+
+void SsdpListener::Stop() {
+  if (!running_.exchange(false))
+    return;
+  const char byte = 0;
+  if (write(wake_[1], &byte, 1) < 0) {
+    // the thread then ends on its next poll timeout
+  }
+  if (thread_.joinable())
+    thread_.join();
+  close(fd_);
+  close(wake_[0]);
+  close(wake_[1]);
+  fd_ = wake_[0] = wake_[1] = -1;
+}
+
+void SsdpListener::Main() {
+  // Servers alive lately, by USN; an alive repeated (every few minutes,
+  // per the spec, and several times over) is not news.
+  std::set<std::string> alive;
+  pollfd pfds[2] = {{fd_, POLLIN, 0}, {wake_[0], POLLIN, 0}};
+  while (running_) {
+    const int pr = poll(pfds, 2, 1000);
+    if (pr < 0 && errno != EINTR)
+      break;
+    if (pr <= 0 || (pfds[1].revents & POLLIN))
+      continue;
+    if (!(pfds[0].revents & POLLIN))
+      continue;
+    char buf[8192];
+    const ssize_t n = recv(fd_, buf, sizeof(buf) - 1, 0);
+    if (n <= 0)
+      continue;
+    const std::string msg(buf, (size_t)n);
+    if (msg.compare(0, 6, "NOTIFY") != 0)
+      continue;
+    const std::string nt = HeaderValue(msg, "NT");
+    if (nt.find(":device:MediaServer:") == std::string::npos)
+      continue;
+    const std::string nts = HeaderValue(msg, "NTS");
+    std::string usn = HeaderValue(msg, "USN");
+    usn = usn.substr(0, usn.find("::")); // the device, not this service of it
+    if (usn.empty())
+      continue;
+    if (nts == "ssdp:alive") {
+      if (alive.insert(usn).second && changed_)
+        changed_(usn, true);
+    } else if (nts == "ssdp:byebye") {
+      alive.erase(usn);
+      if (changed_)
+        changed_(usn, false);
+    }
+  }
 }
 
 } // namespace upnp

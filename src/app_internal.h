@@ -76,11 +76,15 @@ inline constexpr int kPageShelves = 3;
 inline constexpr int kPageSettings = 5;
 
 inline constexpr double kToastSec = 3.0;
+// An item still opening after this long says so, with how to cancel it.
+inline constexpr double kSlowOpenSec = 4.0;
 inline constexpr double kWatchInfoSec = 5.0;      // watch info bar auto-hide
 inline constexpr double kSeekBarSec = 3.0;        // top seek bar: after the last seek
 // Back held this long in full screen stops playback; shorter, it leaves
 // full screen (as a long press of back does in Kodi).
 inline constexpr double kHoldStopSec = 0.6;
+// ... and shows how near it is after this long (a press is shorter).
+inline constexpr double kHoldShowSec = 0.15;
 inline constexpr double kScreensaverMoveSec = 20.0;
 inline constexpr int kDiscoveryWaitMs = 2500;
 

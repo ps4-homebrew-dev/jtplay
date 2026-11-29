@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include <thread>
+
 #include <sys/stat.h>
 
 #include <tinyxml2.h>
@@ -264,10 +266,34 @@ int JsPlugin::InterruptHandler(JSRuntime*, void* opaque) {
     return 1;
   if (!self->armed_)
     return 0;
-  if (std::chrono::steady_clock::now() < self->deadline_)
+  const auto now = std::chrono::steady_clock::now();
+  if (now >= self->wall_deadline_) {
+    self->timed_out_ = self->wall_timed_out_ = true;
+    return 1;
+  }
+  if (now < self->deadline_)
     return 0;
   self->timed_out_ = true;
   return 1;
+}
+
+std::unique_lock<std::mutex> JsPlugin::Enter() {
+  std::unique_lock<std::mutex> lock(mutex, std::try_to_lock);
+  while (!lock.owns_lock()) {
+    if (net::Cancelled())
+      return lock;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    (void)lock.try_lock();
+  }
+  return lock;
+}
+
+long JsPlugin::WallRemainingMs() const {
+  if (!armed_)
+    return 0;
+  const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+    wall_deadline_ - std::chrono::steady_clock::now()).count();
+  return left > 0 ? (long)left : 1;
 }
 
 void JsPlugin::ExtendDeadline(std::chrono::steady_clock::duration by) {
@@ -302,6 +328,9 @@ std::string JsPlugin::CallError() {
   std::string error = DescribeError(ctx, Ref(ctx, JS_GetException(ctx)).get(), &where);
   if (net::Cancelled())
     return net::kCancelledError;
+  if (wall_timed_out_)
+    return "the plugin took too long (more than " + std::to_string(kCallWallMs / 1000) +
+           " s, its requests included)";
   if (timed_out_)
     return "the plugin took too long (its script ran for more than " +
            std::to_string(kCallTimeoutMs / 1000) + " s)";
@@ -315,8 +344,10 @@ bool JsPlugin::Evaluate(const std::string& code, const char* name, JSValue& resu
                         std::string& error) {
   JS_UpdateStackTop(rt);
   deadline_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kCallTimeoutMs);
+  wall_deadline_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kCallWallMs);
   armed_ = true;
   timed_out_ = false;
+  wall_timed_out_ = false;
   result = JS_Eval(ctx, code.c_str(), code.size(), name, JS_EVAL_TYPE_GLOBAL);
   armed_ = false;
   if (JS_IsException(result)) {
@@ -502,8 +533,10 @@ bool JsPlugin::Call(JSValue object, const char* function, int argc, JSValue* arg
   JS_UpdateStackTop(rt);
   FreeReleased();
   deadline_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kCallTimeoutMs);
+  wall_deadline_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kCallWallMs);
   armed_ = true;
   timed_out_ = false;
+  wall_timed_out_ = false;
 
   bool ok = true;
   JSValue value = JS_Call(ctx, fn.get(), object, argc, argv);

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
@@ -153,69 +154,61 @@ DidlObject ParseObject(const XMLElement* e, bool container, const std::string& b
   return o;
 }
 
-// One Browse SOAP round trip; appends the page to 'out' and reports how
-// many objects the page carried plus the server's TotalMatches. 'flag' is
-// BrowseDirectChildren (a folder's listing) or BrowseMetadata (the object
-// itself, which the spec wants asked for with start = count = 0).
-bool BrowsePage(const MediaServer& server, const std::string& object_id, const char* flag,
-                uint32_t start, uint32_t count, BrowseResult& out, uint32_t* returned,
-                std::string& error) {
+// One ContentDirectory SOAP action: 'args' are its arguments, already XML.
+// On success 'response' is the <ActionResponse> element inside 'envelope'.
+bool Soap(const MediaServer& server, const char* action, const std::string& args,
+          XMLDocument& envelope, const XMLElement*& response, std::string& error) {
   const std::string body =
       "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
       "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\""
       " s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">"
       "<s:Body>"
-      "<u:Browse xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">"
-      "<ObjectID>" +
-      XmlEscape(object_id) +
-      "</ObjectID>"
-      "<BrowseFlag>" +
-      std::string(flag) +
-      "</BrowseFlag>"
-      "<Filter>*</Filter>"
-      "<StartingIndex>" +
-      std::to_string(start) +
-      "</StartingIndex>"
-      "<RequestedCount>" +
-      std::to_string(count) +
-      "</RequestedCount>"
-      "<SortCriteria></SortCriteria>"
-      "</u:Browse>"
+      "<u:" + std::string(action) +
+      " xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">" + args +
+      "</u:" + action + ">"
       "</s:Body>"
       "</s:Envelope>";
 
   const Headers headers = {
       {"Content-Type", "text/xml; charset=\"utf-8\""},
-      {"SOAPACTION", "\"urn:schemas-upnp-org:service:ContentDirectory:1#Browse\""},
+      {"SOAPACTION",
+       "\"urn:schemas-upnp-org:service:ContentDirectory:1#" + std::string(action) + "\""},
   };
 
   HttpResponse resp;
   if (!HttpRequest("POST", server.control_url, headers, body, resp, error))
     return false;
   if (resp.status != 200) {
-    error = "the server rejected the browse request (HTTP " + std::to_string(resp.status) + ")";
+    error = "the server rejected the " + std::string(action) + " request (HTTP " +
+            std::to_string(resp.status) + ")";
     return false;
   }
 
-  XMLDocument envelope;
   if (envelope.Parse(resp.body.c_str(), resp.body.size()) != tinyxml2::XML_SUCCESS) {
     error = "the server sent a malformed SOAP response";
     return false;
   }
 
-  // Envelope -> Body -> BrowseResponse -> { Result, TotalMatches, ... }
+  // Envelope -> Body -> <action>Response -> { Result, TotalMatches, ... }
   const XMLElement* env = envelope.RootElement();
   const XMLElement* soap_body = FirstChildLocal(env, "Body");
-  const XMLElement* browse = FirstChildLocal(soap_body, "BrowseResponse");
-  if (!browse) {
+  response = FirstChildLocal(soap_body, (std::string(action) + "Response").c_str());
+  if (!response) {
     error = "the server sent an unexpected SOAP response";
     return false;
   }
-  const std::string didl_xml = ChildText(browse, "Result");
+  return true;
+}
+
+// The page of a Browse or Search response: appends its objects to 'out'
+// and reports how many the page carried plus the server's TotalMatches.
+bool ParsePage(const MediaServer& server, const XMLElement* response, BrowseResult& out,
+               uint32_t* returned, std::string& error) {
+  const std::string didl_xml = ChildText(response, "Result");
   out.total_matches =
-      (uint32_t)std::strtoul(ChildText(browse, "TotalMatches").c_str(), nullptr, 10);
+      (uint32_t)std::strtoul(ChildText(response, "TotalMatches").c_str(), nullptr, 10);
   const uint32_t number_returned =
-      (uint32_t)std::strtoul(ChildText(browse, "NumberReturned").c_str(), nullptr, 10);
+      (uint32_t)std::strtoul(ChildText(response, "NumberReturned").c_str(), nullptr, 10);
 
   // The Result payload is DIDL-Lite XML that arrived entity-escaped inside
   // the envelope; tinyxml2 already unescaped it when reading the text.
@@ -247,6 +240,86 @@ bool BrowsePage(const MediaServer& server, const std::string& object_id, const c
   // while still returning objects.
   *returned = std::max(parsed, number_returned);
   return true;
+}
+
+// One Browse SOAP round trip; appends the page to 'out' and reports how
+// many objects the page carried plus the server's TotalMatches. 'flag' is
+// BrowseDirectChildren (a folder's listing) or BrowseMetadata (the object
+// itself, which the spec wants asked for with start = count = 0).
+bool BrowsePage(const MediaServer& server, const std::string& object_id, const char* flag,
+                uint32_t start, uint32_t count, BrowseResult& out, uint32_t* returned,
+                std::string& error) {
+  const std::string args =
+      "<ObjectID>" + XmlEscape(object_id) + "</ObjectID>"
+      "<BrowseFlag>" + std::string(flag) + "</BrowseFlag>"
+      "<Filter>*</Filter>"
+      "<StartingIndex>" + std::to_string(start) + "</StartingIndex>"
+      "<RequestedCount>" + std::to_string(count) + "</RequestedCount>"
+      "<SortCriteria></SortCriteria>";
+  XMLDocument envelope;
+  const XMLElement* response = nullptr;
+  return Soap(server, "Browse", args, envelope, response, error) &&
+         ParsePage(server, response, out, returned, error);
+}
+
+// Pages of a listing (Browse or Search, as 'page' does one) from 'start'
+// on, until there are none left or 'max_objects' are in. A page that fails
+// after the first leaves 'next' at the object it was to start with, so
+// asking again carries on from there; 'next' is 0 when it is all in.
+template <typename Page>
+bool Collect(Page page, uint32_t start, size_t max_objects, BrowseResult& out,
+             uint32_t& next, std::string& error) {
+  out = {};
+  next = 0;
+  const uint32_t first = start;
+  for (;;) {
+    uint32_t returned = 0;
+    if (!page(start, out, returned, error)) {
+      if (start == first)
+        return false;
+      next = start; // keep what is in; the rest is asked for again later
+      return true;
+    }
+    if (returned == 0)
+      break;
+    start += returned;
+    if (out.total_matches > 0 && start >= out.total_matches)
+      break;
+    if (out.objects.size() >= max_objects) {
+      next = start;
+      break;
+    }
+  }
+  error.clear();
+  return true;
+}
+
+// For a search criteria string: a double quote and a backslash in what is
+// looked for are escaped (UPnP ContentDirectory, 2.5.5).
+std::string CriteriaQuote(const std::string& s) {
+  std::string out = "\"";
+  for (char c : s) {
+    if (c == '"' || c == '\\')
+      out += '\\';
+    out += c;
+  }
+  return out + "\"";
+}
+
+bool HasCap(const std::string& caps, const char* property) {
+  if (caps == "*")
+    return true;
+  size_t at = 0;
+  while (at <= caps.size()) {
+    const size_t end = std::min(caps.find(',', at), caps.size());
+    std::string item = caps.substr(at, end - at);
+    const size_t f = item.find_first_not_of(" \t");
+    const size_t l = item.find_last_not_of(" \t");
+    if (f != std::string::npos && item.substr(f, l - f + 1) == property)
+      return true;
+    at = end + 1;
+  }
+  return false;
 }
 
 } // namespace
@@ -349,22 +422,73 @@ bool DescribeServer(const std::string& location, MediaServer& out, std::string& 
 
 bool Browse(const MediaServer& server, const std::string& object_id, BrowseResult& out,
             std::string& error, size_t max_objects) {
-  out = {};
+  uint32_t next = 0;
+  return BrowseFrom(server, object_id, 0, out, next, error, max_objects);
+}
 
-  uint32_t start = 0;
-  for (;;) {
-    uint32_t returned = 0;
-    if (!BrowsePage(server, object_id, "BrowseDirectChildren", start, 200, out, &returned, error))
-      return start > 0; // keep what we already have on a late failure
-    if (returned == 0)
-      break;
-    start += returned;
-    if (out.total_matches > 0 && start >= out.total_matches)
-      break;
-    if (out.objects.size() >= max_objects)
-      break;
-  }
+bool BrowseFrom(const MediaServer& server, const std::string& object_id, uint32_t start,
+                BrowseResult& out, uint32_t& next, std::string& error, size_t max_objects) {
+  auto page = [&](uint32_t at, BrowseResult& into, uint32_t& returned, std::string& e) {
+    return BrowsePage(server, object_id, "BrowseDirectChildren", at, 200, into, &returned, e);
+  };
+  return Collect(page, start, max_objects, out, next, error);
+}
+
+bool SearchCapabilities(const MediaServer& server, std::string& caps, std::string& error) {
+  XMLDocument envelope;
+  const XMLElement* response = nullptr;
+  if (!Soap(server, "GetSearchCapabilities", std::string(), envelope, response, error))
+    return false;
+  caps = ChildText(response, "SearchCaps");
   return true;
+}
+
+bool CanSearchTitles(const MediaServer& server) {
+  return HasCap(server.search_caps, "dc:title");
+}
+
+bool Search(const MediaServer& server, const std::string& container_id,
+            const std::string& query, uint32_t start, BrowseResult& out, uint32_t& next,
+            std::string& error, size_t max_objects) {
+  // Every word, in any of the fields the server can look in: "miles kind"
+  // finds Kind of Blue by Miles Davis.
+  std::vector<const char*> fields = {"dc:title"};
+  for (const char* f : {"upnp:artist", "dc:creator", "upnp:album", "upnp:genre"})
+    if (HasCap(server.search_caps, f))
+      fields.push_back(f);
+  std::string criteria;
+  size_t at = 0;
+  while (at < query.size()) {
+    const size_t begin = query.find_first_not_of(" \t", at);
+    if (begin == std::string::npos)
+      break;
+    const size_t end = std::min(query.find_first_of(" \t", begin), query.size());
+    const std::string word = CriteriaQuote(query.substr(begin, end - begin));
+    std::string any;
+    for (const char* f : fields)
+      any += (any.empty() ? "" : " or ") + std::string(f) + " contains " + word;
+    criteria += (criteria.empty() ? "(" : " and (") + any + ")";
+    at = end;
+  }
+  if (criteria.empty()) {
+    out = {};
+    next = 0;
+    return true;
+  }
+  auto page = [&](uint32_t from, BrowseResult& into, uint32_t& returned, std::string& e) {
+    const std::string args =
+        "<ContainerID>" + XmlEscape(container_id) + "</ContainerID>"
+        "<SearchCriteria>" + XmlEscape(criteria) + "</SearchCriteria>"
+        "<Filter>*</Filter>"
+        "<StartingIndex>" + std::to_string(from) + "</StartingIndex>"
+        "<RequestedCount>200</RequestedCount>"
+        "<SortCriteria></SortCriteria>";
+    XMLDocument envelope;
+    const XMLElement* response = nullptr;
+    return Soap(server, "Search", args, envelope, response, e) &&
+           ParsePage(server, response, into, &returned, e);
+  };
+  return Collect(page, start, max_objects, out, next, error);
 }
 
 bool BrowseMetadata(const MediaServer& server, const std::string& object_id, DidlObject& out,

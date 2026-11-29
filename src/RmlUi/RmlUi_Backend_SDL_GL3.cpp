@@ -2,6 +2,7 @@
 #include "RmlUi_Platform_SDL.h"
 #include "RmlUi_Renderer_GL3.h"
 #include "../gamepad.h"
+#include "../util/image_size.h"
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/FileInterface.h>
@@ -44,6 +45,14 @@ public:
 		Rml::UniquePtr<byte[]> buffer(new byte[buffer_size]);
 		file_interface->Read(buffer.get(), buffer_size, file_handle);
 		file_interface->Close(file_handle);
+
+		// jtplay: a picture whose pixels would not fit in memory is not
+		// decoded at all (see util/image_size.h).
+		if (util::ImageTooLarge(buffer.get(), buffer_size))
+		{
+			Rml::Log::Message(Rml::Log::LT_WARNING, "%s is too large a picture to show", source.c_str());
+			return {};
+		}
 
 		const size_t i_ext = source.rfind('.');
 		Rml::String extension = (i_ext == Rml::String::npos ? Rml::String() : source.substr(i_ext + 1));

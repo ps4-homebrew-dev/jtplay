@@ -126,7 +126,7 @@
 .feat-live {
 	margin-left: 14px;
 	padding: 2px 10px;
-	font-size: 17px;
+	font-size: 20px;
 	font-weight: bold;
 	letter-spacing: 2px;
 	color: #0b1020;
@@ -312,8 +312,8 @@ body.compact #feature {
 
 .card-sub {
 	margin-top: 2px;
-	font-size: 19px;
-	color: #6f7b92;
+	font-size: 22px;
+	color: #8a97ae;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

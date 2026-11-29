@@ -83,7 +83,9 @@ void Update(Rml::Context* context);
 // Return). Its press is held back until it is clear which it is: let go
 // within kOkHoldMs, it was OK after all; held that long, Update() sends
 // kKeyOptions (the options button) and the press and its release go nowhere. Any other
-// press while OK is held back also makes it OK, delivered first.
+// press while OK is held back also makes it OK, delivered first. Once a key
+// that is options itself (Menu, F4, F10) has been pressed, none of this:
+// OK is OK at once, as it is on a controller.
 //
 // Feed every event before handling it. What to do with it:
 enum class Hold {

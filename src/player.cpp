@@ -21,6 +21,7 @@
 
 #include "RmlUi/RmlUi_Include_GL3.h"
 
+#include "net/cancel.h"
 #include "net/http_client.h"
 
 namespace {
@@ -103,7 +104,14 @@ bool LanguageListed(const std::string& list, const std::string& language) {
   size_t at = 0;
   while (at <= list.size()) {
     const size_t end = std::min(list.find(',', at), list.size());
-    if (list.compare(at, end - at, code) == 0)
+    // "en, sv" and "EN" as well as "en,sv".
+    std::string item = list.substr(at, end - at);
+    const size_t first = item.find_first_not_of(" \t");
+    const size_t last = item.find_last_not_of(" \t");
+    item = first == std::string::npos ? std::string() : item.substr(first, last - first + 1);
+    std::transform(item.begin(), item.end(), item.begin(),
+                   [](unsigned char c) { return (char)std::tolower(c); });
+    if (item == code)
       return true;
     at = end + 1;
   }
@@ -115,7 +123,9 @@ bool LanguageListed(const std::string& list, const std::string& language) {
 // media playlist is on demand once it has #EXT-X-ENDLIST (a master playlist
 // says nothing, so its first variant is asked), a DASH manifest is live when
 // its type is "dynamic". Anything that cannot be fetched or read counts as
-// live, which is what every adaptive stream was taken for before.
+// on demand: the live settings (a second of read-ahead) make an on-demand
+// stream stutter, while the normal ones on a live stream only read up to
+// its live edge, which is all there is.
 bool IsLiveStream(const std::string& url,
                   const std::vector<std::pair<std::string, std::string>>& headers) {
   // One client per thread (Open() runs on the playback lane only), kept:
@@ -132,13 +142,20 @@ bool IsLiveStream(const std::string& url,
   std::string error;
 
   req.url = url;
+  // A UTF-8 byte order mark before the first tag is allowed (RFC 8216
+  // says no, servers say otherwise).
+  auto strip_bom = [](std::string& text) {
+    if (text.compare(0, 3, "\xEF\xBB\xBF") == 0)
+      text.erase(0, 3);
+  };
   if (!http.Perform(req, res, error) || res.status != 200)
-    return true;
+    return false;
+  strip_bom(res.body);
   if (res.body.find("<MPD") != std::string::npos)
     return res.body.find("\"dynamic\"") != std::string::npos ||
            res.body.find("'dynamic'") != std::string::npos;
   if (res.body.compare(0, 7, "#EXTM3U") != 0)
-    return true;
+    return false;
 
   // A master playlist: the variants are all live or all on demand, so the
   // first one speaks for them.
@@ -157,12 +174,14 @@ bool IsLiveStream(const std::string& url,
       at = end;
     }
     if (variant.empty())
-      return true;
+      return false;
     req.url = ResolveUrl(res.url.empty() ? url : res.url, variant);
     res = {};
-    if (!http.Perform(req, res, error) || res.status != 200 ||
-        res.body.compare(0, 7, "#EXTM3U") != 0)
-      return true;
+    if (!http.Perform(req, res, error) || res.status != 200)
+      return false;
+    strip_bom(res.body);
+    if (res.body.compare(0, 7, "#EXTM3U") != 0)
+      return false;
   }
   return res.body.find("#EXT-X-ENDLIST") == std::string::npos &&
          res.body.find("#EXT-X-PLAYLIST-TYPE:VOD") == std::string::npos;
@@ -608,7 +627,7 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
     // Together, so an AbortOpen() sees either no open or this one.
     opening_ = true;
     abort_open_ = false;
-    redirect_from_ = redirect_to_ = -1;
+    redirects_.clear();
     end_error_.clear();
     last_log_error_.clear();
   }
@@ -628,7 +647,7 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
 
   std::unique_lock<std::mutex> lock(mutex_);
   const auto deadline = std::chrono::steady_clock::now() + kOpenTimeout;
-  const bool settled = cv_.wait_until(lock, deadline, [&] {
+  auto done = [&] {
     if (quitting_ || abort_open_)
       return true;
     // An mpv too old to name the entry: the first file started after the
@@ -636,11 +655,30 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
     if (id < 0 && started_count_ > starts_before)
       id = started_id_;
     // What was opened turned out to be a playlist (a station's .pls or
-    // .m3u): its first entry is the one to wait for instead.
-    if (id >= 0 && redirect_from_ == id && redirect_to_ >= 0)
-      id = redirect_to_;
+    // .m3u): its first entry is the one to wait for instead -- and that
+    // may be a playlist again, redirected before this got to look.
+    for (int hops = 0; id >= 0 && hops < 16; hops++) {
+      const auto next = redirects_.find(id);
+      if (next == redirects_.end())
+        break;
+      id = next->second;
+    }
     return id >= 0 && (loaded_id_ == id || ended_id_ == id);
-  });
+  };
+  // In steps, so that the cancel token of whoever opens (see net::Cancel)
+  // ends the wait too: an AbortOpen() that came before this open had begun
+  // found nothing to abort.
+  bool settled = false;
+  while (!(settled = done())) {
+    if (net::Cancelled()) {
+      abort_open_ = true;
+      settled = true;
+      break;
+    }
+    if (std::chrono::steady_clock::now() >= deadline)
+      break;
+    cv_.wait_for(lock, std::chrono::milliseconds(100));
+  }
 
   // A file that loaded and is over already (a very short clip) counts as
   // opened; AtEnd() then moves on.
@@ -822,8 +860,7 @@ void Player::EventThread() {
       // A playlist is "over" the moment it has been read: the entries it
       // held take its place, and are what plays.
       if (end->reason == MPV_END_FILE_REASON_REDIRECT && end->playlist_insert_id > 0) {
-        redirect_from_ = end->playlist_entry_id;
-        redirect_to_ = end->playlist_insert_id;
+        redirects_[end->playlist_entry_id] = end->playlist_insert_id;
         cv_.notify_all();
         break;
       }

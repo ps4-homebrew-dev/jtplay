@@ -115,6 +115,31 @@ void App::StartDiscovery(browse::Source::Group group,
       }
     }
 
+    // What was kept under another key of a source found now goes over to
+    // it: a key made the way it was once, or a drive's in another port.
+    // Here, as it may look at the disk.
+    for (const browse::SourcePtr& s : sources)
+      for (const std::string& former : s->FormerKeys())
+        library_.RenameSource(former, s->Key());
+    for (const library::KnownSource& known : library_.KnownSources()) {
+      if (GroupOfKey(known.key) != group)
+        continue;
+      const bool found = std::any_of(sources.begin(), sources.end(),
+        [&](const browse::SourcePtr& s) { return s->Key() == known.key; });
+      if (found)
+        continue;
+      const std::vector<std::string> ids = library_.SampleIds(known.key, 8);
+      for (const browse::SourcePtr& s : sources) {
+        if (!s->Adopts(known.key, ids))
+          continue;
+        const std::string old_key = known.key;
+        library_.RenameSource(old_key, s->Key(), [s, old_key](const std::string& id) {
+          return s->AdoptedId(old_key, id);
+        });
+        break;
+      }
+    }
+
     Reply([this, group, sources = std::move(sources), errors]() mutable {
       // This group's sources make way for what was found now.
       discovered_.erase(std::remove_if(discovered_.begin(), discovered_.end(),

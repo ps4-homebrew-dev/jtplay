@@ -126,6 +126,19 @@ public:
   // "fs:/mnt/usb0"), so favorites and resume points saved against it can
   // find it again. Entry ids are only meaningful together with this.
   virtual std::string Key() const { return Name(); }
+  // Keys this source was known by before (an older way of making them):
+  // what the library kept under those is moved to Key() when it is found.
+  virtual std::vector<std::string> FormerKeys() const { return {}; }
+  // For a source that may come back under another key (a USB drive in
+  // another port): whether 'key', a source not found this time, was this
+  // one, judging by 'ids' that were saved under it; and how such an id
+  // reads here. Blocking (it may look at the disk); worker thread only.
+  virtual bool Adopts(const std::string& /*key*/, const std::vector<std::string>& /*ids*/) const {
+    return false;
+  }
+  virtual std::string AdoptedId(const std::string& /*key*/, const std::string& id) const {
+    return id;
+  }
 
   // What kind of source it is (its group is looked for on its own, see
   // App::StartDiscovery).

@@ -21,6 +21,10 @@ public:
   Group SourceGroup() const override { return Group::Local; }
   std::string RootId() const override { return root_; }
   bool Browse(const std::string& id, Listing& out, std::string& error) override;
+  // A drive of the same kind (USB) left in another port: when most of the
+  // files saved from there are here, at the same place under this root.
+  bool Adopts(const std::string& key, const std::vector<std::string>& ids) const override;
+  std::string AdoptedId(const std::string& key, const std::string& id) const override;
 
 private:
   std::string name_;

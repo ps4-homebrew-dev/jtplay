@@ -158,6 +158,8 @@ namespace net {
       const auto age = headers.find("age");
       if (!asked && age != headers.end() && std::strtoll(age->second.c_str(), nullptr, 10) > 0)
         return false;
+      if (!netclock::Plausible((int64_t)server))
+        return false;
       int64_t skew = (int64_t)server - (int64_t)std::time(nullptr);
       if (skew < -netclock::kToleranceSec && !asked)
         return false;

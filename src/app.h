@@ -33,6 +33,7 @@
 #include "library.h"
 #include "net/cancel.h"
 #include "player.h"
+#include "upnp/ssdp.h"
 #include "util/worker.h"
 #include "visualizer.h"
 
@@ -945,6 +946,10 @@ private:
   // Where the seek bubble sits: the knob, kept far enough from the screen
   // edges that the whole bubble shows.
   Rml::String bind_watch_seek_at_ = "50%";
+  bool bind_options_hint_ = true;  // "< Options" by a list's count
+  int options_hint_left_ = 3;       // uses of left for the menu until it goes
+  void NoteMenuFromLeft();
+  Rml::String bind_back_hold_;     // back held: how near the stop, "" = not shown
   Rml::String bind_watch_progress_ = "0%"; // data-style-width; never empty
   Rml::String bind_watch_chapter_; // "Chapter 2/5 · The Middle", "" = none
   struct MarkRow {      // a chapter tick on the timeline
@@ -1075,6 +1080,15 @@ private:
     Rml::String errors;
   };
   GroupScan scans_[3];
+  // Media servers announcing themselves (or their going) between searches:
+  // the listener's thread notes them here, Update() looks the network over
+  // again for those that are news (see App::NoteSsdpNews).
+  upnp::SsdpListener ssdp_listener_;
+  std::mutex ssdp_mutex_;
+  std::vector<std::pair<std::string, bool>> ssdp_news_; // UDN, alive; guarded
+  bool ssdp_rescan_due_ = false;
+  double ssdp_rescan_after_ = 0.0; // no sooner than this: one rescan for a burst
+  void NoteSsdpNews(double now);
   bool DiscoveryShown() const; // a scan running that is waited on
   std::vector<Shelf> shelves_;
   std::vector<int> shelf_card_sel_;    // remembered column per shelf
@@ -1228,6 +1242,8 @@ private:
   int launch_direction_ = 0;
 
   double toast_deadline_ = 0.0;
+  double launch_started_at_ = 0.0; // Now() when the launch in progress began
+  std::string launch_toast_;        // the "Opening..." toast shown for it, if any
   double info_deadline_ = 0.0;      // watch info bar auto-hide
   bool info_stay_ = false;          // ... not: select brought it up
   bool bind_seekbar_visible_ = false; // the top bar

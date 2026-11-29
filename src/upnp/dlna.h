@@ -28,6 +28,9 @@ struct MediaServer {
   // The server's own icon from the description's <iconList>, absolute; ""
   // when it announces none.
   std::string icon_url;
+  // GetSearchCapabilities: the properties Search can look in, comma
+  // separated ("*" for all); "" when it cannot search.
+  std::string search_caps;
 };
 
 // One entry of a DIDL-Lite listing: either a container ("folder") or an
@@ -71,10 +74,30 @@ struct BrowseResult {
 bool DescribeServer(const std::string& location, MediaServer& out, std::string& error);
 
 // ContentDirectory Browse with BrowseFlag=BrowseDirectChildren. The root of
-// every server is object id "0". Handles paging internally and returns the
-// complete listing (capped at 'max_objects' for pathological folders).
+// every server is object id "0". Handles the server's paging internally and
+// returns up to 'max_objects' (a first page of a long listing).
 bool Browse(const MediaServer& server, const std::string& object_id, BrowseResult& out,
             std::string& error, size_t max_objects = 5000);
+
+// Browse() from the 'start'th child on. 'next' is where to go on from for
+// the rest, or 0 when it is all in: past 'max_objects', or when a request
+// failed after some had come (the error then is not reported; asking from
+// 'next' again shows it, or gets the rest).
+bool BrowseFrom(const MediaServer& server, const std::string& object_id, uint32_t start,
+                BrowseResult& out, uint32_t& next, std::string& error,
+                size_t max_objects = 1000);
+
+// GetSearchCapabilities, into 'caps' (see MediaServer::search_caps).
+bool SearchCapabilities(const MediaServer& server, std::string& caps, std::string& error);
+// Whether the server can search by title (its search_caps say so).
+bool CanSearchTitles(const MediaServer& server);
+
+// ContentDirectory Search under 'container_id' for objects whose title (and
+// artist, album, genre, where the server can look in those) holds every
+// word of 'query'. Paged as BrowseFrom().
+bool Search(const MediaServer& server, const std::string& container_id,
+            const std::string& query, uint32_t start, BrowseResult& out, uint32_t& next,
+            std::string& error, size_t max_objects = 1000);
 
 // ContentDirectory Browse with BrowseFlag=BrowseMetadata: the object itself
 // rather than its children. Used to get a playable URL that is current,

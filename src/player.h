@@ -15,6 +15,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -79,8 +80,9 @@ public:
   };
 
   // Opens 'media' and starts playback at 'start_seconds', replacing whatever
-  // is playing. Blocks until mpv has opened the file or given up on it;
-  // call from a worker thread.
+  // is playing. Blocks until mpv has opened the file or given up on it, or
+  // the cancel token in scope (net::CancelScope) is cancelled; call from a
+  // worker thread.
   bool Open(const Media& media, std::string& error, int64_t start_seconds = 0);
   bool Open(const std::string& url, std::string& error, int64_t start_seconds = 0) {
     Media media;
@@ -236,8 +238,7 @@ private:
   int64_t ended_id_ = -1;       // ... of the last end-file
   // A playlist entry that was itself a playlist, and the first of the
   // entries that replaced it.
-  int64_t redirect_from_ = -1;
-  int64_t redirect_to_ = -1;
+  std::map<int64_t, int64_t> redirects_; // playlist entry -> its first entry
   std::string end_error_;       // why that one ended, if it failed
   std::string last_log_error_;  // mpv's last error message
   std::string log_repeat_text_; // event thread: last message printed

@@ -17,6 +17,7 @@
 #define LIBRARY_H
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -172,6 +173,17 @@ public:
   // in. Remember adds one or updates what it says about itself; Used
   // counts an opening.
   void RememberSource(const KnownSource& source);
+  // Moves everything kept under a source's old key (favorites, progress,
+  // recents, places, views, ids inside favorite folders) to its new one, as
+  // when the way a key is made changes. 'rewrite', if given, turns each of
+  // the source's ids (and an entry's uri and image) into what it is under
+  // the new key, as a drive found at another mount point has its files at
+  // other paths. True if anything was moved.
+  bool RenameSource(const std::string& old_key, const std::string& new_key,
+                    const std::function<std::string(const std::string&)>& rewrite = nullptr);
+  // Up to 'max' ids of entries kept under 'source_key' (favorites, then
+  // progress), to tell by whether they are found elsewhere.
+  std::vector<std::string> SampleIds(const std::string& source_key, size_t max) const;
   void SourceUsed(const std::string& key);
   // Artwork for a source that has none yet; true if taken.
   bool SetSourceImage(const std::string& key, const std::string& image);

@@ -155,6 +155,7 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
     RecordProgress(true);
 
   launch_entry_ = entry;
+  launch_started_at_ = Now();
   launch_direction_ = 0; // PlayNeighbor() sets it after this returns
   launch_request_ = ++launch_seq_;
   launch_cancel_ = net::MakeCancelToken();
@@ -203,8 +204,10 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
     browse::Playable playable;
     playable.uri = item.uri;
     bool ok;
+    // Over the open as well as the resolve: the player gives up on an open
+    // once this is cancelled, even one that had not begun when it was.
+    net::CancelScope scope(cancel);
     if (source) {
-      net::CancelScope scope(cancel);
       ok = !net::Cancelled() && source->Resolve(item, playable, error);
     } else {
       ok = !playable.uri.empty();

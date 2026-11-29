@@ -129,6 +129,21 @@ public:
   void Release(JSValue value);
 
   std::mutex mutex;         // serializes all runtime access
+
+  // Any thread: takes 'mutex', waiting for another thread's call only as
+  // long as the calling thread's cancel token (net::CancelScope) allows.
+  // The lock comes back unowned when it was cancelled meanwhile: a play
+  // pressed while the same plugin lists a slow folder can be backed out of.
+  std::unique_lock<std::mutex> Enter();
+
+  // A call in all, its HTTP requests included, may take this long. The
+  // watchdog (kCallTimeoutMs, js_plugin.cpp) counts only script time, so
+  // without this a script fetching page after page would hold the runtime,
+  // and everything else waiting for it, as long as it liked.
+  static constexpr int kCallWallMs = 60000;
+  // Runtime. What is left of that, in ms, for the call being run (at least
+  // 1); 0 when no call runs.
+  long WallRemainingMs() const;
   JSRuntime* rt = nullptr;
   JSContext* ctx = nullptr; // null if the runtime could not be created
   JSValue provider;         // provider object; JS_UNDEFINED if none
@@ -150,8 +165,10 @@ private:
   std::shared_ptr<const JsEnvironment> env_;
   std::unique_ptr<net::HttpClient> http_;
   std::chrono::steady_clock::time_point deadline_;
+  std::chrono::steady_clock::time_point wall_deadline_; // see kCallWallMs
   bool armed_ = false;
   bool timed_out_ = false;
+  bool wall_timed_out_ = false;
   JSValue settle_;          // the prelude's promise helper
   std::mutex released_mutex_;
   std::vector<JSValue> released_; // see Release()

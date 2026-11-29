@@ -6,7 +6,10 @@
 #include "browse/dlna_source.h"
 
 #include <algorithm>
+#include <climits>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 #include "upnp/http.h"
 #include "upnp/ssdp.h"
@@ -104,10 +107,83 @@ bool DlnaSource::Browse(const std::string& id, Listing& out,
   upnp::BrowseResult result;
   if (!upnp::Browse(server_, id, result, error))
     return false;
-  out.reserve(result.objects.size());
-  for (const upnp::DidlObject& o : result.objects)
-    out.push_back(Convert(o));
+  Take(result, out);
   return true;
+}
+
+namespace {
+
+// A cursor is where the next page starts, as a number.
+bool ParseCursor(const std::string& cursor, uint32_t& start, std::string& error) {
+  start = 0;
+  if (cursor.empty())
+    return true;
+  char* end = nullptr;
+  const unsigned long n = std::strtoul(cursor.c_str(), &end, 10);
+  if (!end || *end || n == 0 || n > UINT32_MAX) {
+    error = "this listing cannot be continued";
+    return false;
+  }
+  start = (uint32_t)n;
+  return true;
+}
+
+} // namespace
+
+// In pages of up to a thousand: most folders in one, while one of every
+// song on the server comes a page at a time ("Load more") rather than cut
+// off at some count without a word. A page that breaks off part-way shows
+// what came, and Load more asks for the rest again.
+bool DlnaSource::BrowsePage(const std::string& id, const std::string& cursor, Listing& out,
+                            std::string& next, std::string& error) {
+  uint32_t start = 0, more = 0;
+  if (!ParseCursor(cursor, start, error))
+    return false;
+  upnp::BrowseResult result;
+  if (!upnp::BrowseFrom(server_, id, start, result, more, error))
+    return false;
+  Take(result, out);
+  next = more ? std::to_string(more) : std::string();
+  return true;
+}
+
+bool DlnaSource::CanSearch(const std::string&) const {
+  return upnp::CanSearchTitles(server_);
+}
+
+bool DlnaSource::Search(const std::string& folder_id, const std::string& query, Listing& out,
+                        std::string& error) {
+  std::string next;
+  return SearchPage(folder_id, query, std::string(), out, next, error);
+}
+
+// Under the folder on screen (at the top, "0": all of it).
+bool DlnaSource::SearchPage(const std::string& folder_id, const std::string& query,
+                            const std::string& cursor, Listing& out, std::string& next,
+                            std::string& error) {
+  uint32_t start = 0, more = 0;
+  if (!ParseCursor(cursor, start, error))
+    return false;
+  upnp::BrowseResult result;
+  if (!upnp::Search(server_, folder_id.empty() ? RootId() : folder_id, query, start, result,
+                    more, error))
+    return false;
+  Take(result, out);
+  next = more ? std::to_string(more) : std::string();
+  return true;
+}
+
+void DlnaSource::Take(const upnp::BrowseResult& result, Listing& out) {
+  out.reserve(out.size() + result.objects.size());
+  const auto now = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> lock(listed_mutex_);
+  if (listed_.size() > kMaxListed)
+    listed_.clear(); // a cache, not a record: starting over is fine
+  for (const upnp::DidlObject& o : result.objects) {
+    out.push_back(Convert(o));
+    if (!o.container && !o.res_url.empty())
+      listed_[o.id] = Listed{o.res_url, now};
+  }
 }
 
 // The URL in an entry is whatever the server announced when it was listed.
@@ -115,9 +191,19 @@ bool DlnaSource::Browse(const std::string& id, Listing& out,
 // that comes back from the library (Continue watching, Favorites) was listed
 // in an earlier session, and servers readily change host, port or path
 // between runs (DHCP, a random listening port, a rescanned database). Ask
-// the server again for the object's current URL; the saved one is only the
-// fallback for a server that cannot answer.
+// the server again for the object's current URL, unless it was listed with
+// that very URL a short while ago; the saved one is only the fallback for a
+// server that cannot answer.
 bool DlnaSource::Resolve(const Entry& entry, Playable& out, std::string& error) {
+  {
+    std::lock_guard<std::mutex> lock(listed_mutex_);
+    const auto it = listed_.find(entry.id);
+    if (it != listed_.end() && it->second.url == entry.uri && !entry.uri.empty() &&
+        std::chrono::steady_clock::now() - it->second.at < kFreshFor) {
+      out.uri = entry.uri;
+      return true;
+    }
+  }
   upnp::DidlObject object;
   std::string lookup_error;
   if (!entry.id.empty() &&
@@ -146,8 +232,14 @@ bool DlnaProvider::Discover(std::vector<SourcePtr>& out, std::string& error) {
   for (const upnp::SsdpResult& r : found) {
     upnp::MediaServer server;
     std::string derr;
-    if (upnp::DescribeServer(r.location, server, derr))
+    if (upnp::DescribeServer(r.location, server, derr)) {
+      // Asked once, here on the worker: the app asks CanSearch() on the
+      // main thread, where nothing may wait for the network.
+      std::string serr;
+      if (!upnp::SearchCapabilities(server, server.search_caps, serr))
+        server.search_caps.clear();
       servers.push_back(std::move(server));
+    }
   }
 
   // The same server can answer on several interfaces with different

@@ -747,7 +747,12 @@ void App::UpdateMoreRow() {
   if (!bind_has_more_ || entry_rows_.empty() || !entry_rows_.back().more)
     return;
   const bool loading = more_request_ != 0 && more_request_ == browse_request_ && browse_pending_;
-  const Rml::String name = loading ? "Loading more\u2026" : "Load more";
+  // How much is listed so far: a long folder (or one whose server broke
+  // off part-way) must not pass for one that is all there.
+  const BrowseLevel* level = CurrentLevel();
+  const size_t shown = level ? level->raw.size() : 0;
+  const Rml::String count = shown ? " \u00b7 " + std::to_string(shown) + " shown" : "";
+  const Rml::String name = (loading ? "Loading more\u2026" : "Load more") + count;
   if (entry_rows_.back().name != name) {
     entry_rows_.back().name = name;
     entry_rows_dirty_ = true;
@@ -973,10 +978,12 @@ void App::HandleKeyBrowse(Rml::Event& event, int key) {
   // Left is the options menu (which comes in from the left), right the
   // scroll bar (on the right); in a grid once at the end of the row.
   case Rml::Input::KI_LEFT:
-    if (grid && sel_entry_ % kGridColumns != 0)
+    if (grid && sel_entry_ % kGridColumns != 0) {
       MoveSelection(-1);
-    else
+    } else {
       OpenMenu();
+      NoteMenuFromLeft();
+    }
     break;
   case Rml::Input::KI_RIGHT:
     if (grid && sel_entry_ % kGridColumns != kGridColumns - 1 &&
@@ -1326,6 +1333,16 @@ void App::FocusMenuButtons(bool on) {
 // Within a section, what is used most comes first and what removes or
 // undoes something last. Nothing select already does on the item (play,
 // resume, open) has a row.
+// The hint by the list's count ("< Options") goes once left has been used
+// for the menu a few times: it has been learned.
+void App::NoteMenuFromLeft() {
+  if (options_hint_left_ <= 0)
+    return;
+  options_hint_left_--;
+  Set("options_hint", bind_options_hint_, options_hint_left_ > 0);
+  SaveSettings();
+}
+
 void App::OpenMenu() {
   SetListScroll(false);
   menu_items_.clear();
@@ -1692,16 +1709,18 @@ void App::ConfirmDeleteFavoriteFolder(const std::string& folder) {
 std::shared_ptr<browse::JsPlugin> App::PluginOf(const std::string& source_key) const {
   if (!js_provider_)
     return nullptr;
-  // A plugin's sources are keyed "js:<provider name>/<source name>" (see
-  // JsSource::Key); the longest name that fits is the plugin's.
-  std::shared_ptr<browse::JsPlugin> found;
-  for (const browse::JsPluginPtr& plugin : js_provider_->Plugins()) {
-    const std::string prefix = "js:" + plugin->ProviderName() + "/";
-    if (source_key.compare(0, prefix.size(), prefix) == 0 &&
-        (!found || plugin->ProviderName().size() > found->ProviderName().size()))
-      found = plugin;
-  }
-  return found;
+  // A plugin's sources are keyed "js:<plugin id>/<source id>" (see
+  // JsSource::Key). A plugin id is a file name: it has no '/'.
+  if (source_key.compare(0, 3, "js:") != 0)
+    return nullptr;
+  const size_t slash = source_key.find('/', 3);
+  if (slash == std::string::npos)
+    return nullptr;
+  const std::string id = source_key.substr(3, slash - 3);
+  for (const browse::JsPluginPtr& plugin : js_provider_->Plugins())
+    if (plugin->Id() == id)
+      return plugin;
+  return nullptr;
 }
 
 void App::AddPluginSettingsEntry(const std::string& source_key) {

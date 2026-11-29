@@ -509,6 +509,17 @@
 #entries {
 	position: relative;
 }
+
+/* "< Options": what left does in a list, until it has been learned. */
+.options-hint {
+	margin-right: 24px;
+	padding: 2px 14px;
+	font-size: 20px;
+	color: #c5cee0;
+	background-color: #ffffff14;
+	border-radius: 14px;
+	white-space: nowrap;
+}
 /* ------------------------------------------------------------------ */
 /* Filter bar                                                         */
 /* ------------------------------------------------------------------ */

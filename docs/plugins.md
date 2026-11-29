@@ -56,6 +56,7 @@ return {
     return [
       {
         name: "My source",         // its name in the list of sources
+        id: "main",                // what favorites are kept under (optional, the name)
         detail: "somewhere",       // what it says it is (optional)
         icon: "📻",                // an emoji (optional; see below)
         image: "https://example.com/logo.png", // its picture there (optional)
@@ -74,6 +75,11 @@ return {
 `discover()` describes the plugin's sources; most have one. It runs when
 sources are looked for, so it should not fetch anything: return the
 description and do the work in `browse()`.
+
+Favorites and resume points are kept under the plugin's file name and the
+source's `id` (its `name` when it has none). Neither is shown, so a plugin
+may rename or translate its `name`, and its sources' names when they have
+an `id`, without losing what users saved.
 
 A source may also have `imageHeaders`, headers the app sends when it
 downloads artwork (an entry's `image`, or the picture of an `image` entry)

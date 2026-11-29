@@ -26,6 +26,11 @@ if(NOT QUICKJS_INCLUDE_DIR OR NOT QUICKJS_LIBRARY)
         "'quickjs' under include/ and lib/). See Building in README.md.")
 endif()
 
+# When this was built (SOURCE_DATE_EPOCH, if set, for a reproducible build):
+# the earliest time a server's Date header may set the clock that
+# certificates are checked by (see net/clock.h).
+string(TIMESTAMP JTPLAY_BUILD_EPOCH "%s" UTC)
+
 # The JavaScript plugin host, on its own: what the app and the headless
 # plugin runner (and through it the tests) share.
 set(JTPLAY_PLUGIN_HOST_SOURCES
@@ -65,7 +70,8 @@ target_compile_options(jtplay PRIVATE -Wall)
 if(JTPLAY_WERROR)
     target_compile_options(jtplay PRIVATE -Werror)
 endif()
-target_compile_definitions(jtplay PRIVATE JTPLAY_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(jtplay PRIVATE JTPLAY_VERSION="${PROJECT_VERSION}"
+                           JTPLAY_BUILD_EPOCH=${JTPLAY_BUILD_EPOCH})
 # Antialiasing of the UI's edges (rounded corners, curves): the renderer's
 # default of 2 samples leaves them visibly stepped. Clamped to what the
 # driver supports (RmlUi_Renderer_GL3.cpp).
@@ -98,11 +104,40 @@ if(NOT ORBIS)
         target_compile_options(jtplay-plugin PRIVATE -Werror)
     endif()
     target_compile_definitions(jtplay-plugin PRIVATE
-        JTPLAY_PLUGIN_TOOL JTPLAY_VERSION="${PROJECT_VERSION}")
+        JTPLAY_PLUGIN_TOOL JTPLAY_VERSION="${PROJECT_VERSION}"
+        JTPLAY_BUILD_EPOCH=${JTPLAY_BUILD_EPOCH})
     target_include_directories(jtplay-plugin PRIVATE ${QUICKJS_INCLUDE_DIR} src)
     target_link_libraries(jtplay-plugin PRIVATE
         PkgConfig::TINYXML2 PkgConfig::CURL PkgConfig::OPENSSL
         Threads::Threads ${QUICKJS_LIBRARY} m)
+
+    # Tests (ctest): the parts that need neither a window nor the network,
+    # and every bundled plugin loading and describing its sources offline.
+    enable_testing()
+    add_executable(jtplay-tests
+        tests/unit_tests.cpp
+        src/library.cpp
+        src/browse/fs_source.cpp
+        src/upnp/http.cpp
+        src/net/http_client.cpp
+    )
+    target_compile_options(jtplay-tests PRIVATE -Wall)
+    if(JTPLAY_WERROR)
+        target_compile_options(jtplay-tests PRIVATE -Werror)
+    endif()
+    target_include_directories(jtplay-tests PRIVATE src)
+    target_link_libraries(jtplay-tests PRIVATE
+        PkgConfig::TINYXML2 PkgConfig::CURL PkgConfig::OPENSSL Threads::Threads)
+    add_test(NAME unit COMMAND jtplay-tests ${CMAKE_CURRENT_BINARY_DIR})
+
+    file(GLOB JTPLAY_BUNDLED_PLUGINS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/plugins/*.js)
+    foreach(plugin ${JTPLAY_BUNDLED_PLUGINS})
+        get_filename_component(name ${plugin} NAME_WE)
+        add_test(NAME plugin-${name} COMMAND jtplay-plugin --plugin ${plugin})
+        set_tests_properties(plugin-${name} PROPERTIES
+            PASS_REGULAR_EXPRESSION "\"key\": \"js:${name}/"
+            FAIL_REGULAR_EXPRESSION "error")
+    endforeach()
 endif()
 
 if(ORBIS)

@@ -223,6 +223,58 @@ bool FsSource::Browse(const std::string& id, Listing& out, std::string& error) {
 
 namespace {
 
+// "/mnt/usb3" -> "/mnt/usb": the kind of mount point, which a drive moved
+// to another port keeps.
+std::string MountKind(const std::string& root) {
+  size_t end = root.size();
+  while (end > 0 && std::isdigit((unsigned char)root[end - 1]))
+    end--;
+  return end < root.size() ? root.substr(0, end) : std::string();
+}
+
+bool Exists(const std::string& path) {
+  struct stat st = {};
+  return ::stat(path.c_str(), &st) == 0;
+}
+
+} // namespace
+
+bool FsSource::Adopts(const std::string& key, const std::vector<std::string>& ids) const {
+  if (key.compare(0, 3, "fs:") != 0 || ids.empty())
+    return false;
+  const std::string old_root = key.substr(3);
+  const std::string kind = MountKind(root_);
+  // (Asked only of a key not found this time: no drive is in that port
+  // now, though its empty mount point may be there.)
+  if (kind.empty() || old_root == root_ || MountKind(old_root) != kind)
+    return false; // not a numbered mount of the same kind
+  size_t under = 0, here = 0;
+  for (const std::string& id : ids) {
+    if (id.compare(0, old_root.size() + 1, old_root + "/") != 0)
+      continue;
+    under++;
+    if (Exists(AdoptedId(key, id)))
+      here++;
+  }
+  return under > 0 && here * 2 > under;
+}
+
+std::string FsSource::AdoptedId(const std::string& key, const std::string& id) const {
+  if (key.compare(0, 3, "fs:") != 0)
+    return id;
+  const std::string old_root = key.substr(3);
+  for (const char* prefix : {"", "file://"}) {
+    const std::string from = prefix + old_root;
+    if (id == from)
+      return prefix + root_;
+    if (id.compare(0, from.size() + 1, from + "/") == 0)
+      return std::string(prefix) + root_ + id.substr(from.size());
+  }
+  return id;
+}
+
+namespace {
+
 bool IsDirectory(const std::string& path) {
   struct stat st = {};
   return ::stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);

@@ -4,6 +4,10 @@
 #ifndef BROWSE_DLNA_SOURCE_H
 #define BROWSE_DLNA_SOURCE_H
 
+#include <chrono>
+#include <map>
+#include <mutex>
+
 #include "browse/source.h"
 #include "upnp/dlna.h"
 #include "../icons.h"
@@ -27,11 +31,34 @@ public:
   std::string RootId() const override { return "0"; } // ContentDirectory root
 
   bool Browse(const std::string& id, Listing& out, std::string& error) override;
+  bool BrowsePage(const std::string& id, const std::string& cursor, Listing& out,
+                  std::string& next, std::string& error) override;
+  // With the ContentDirectory's Search, where the server has one.
+  bool CanSearch(const std::string& folder_id) const override;
+  bool Search(const std::string& folder_id, const std::string& query, Listing& out,
+              std::string& error) override;
+  bool SearchPage(const std::string& folder_id, const std::string& query,
+                  const std::string& cursor, Listing& out, std::string& next,
+                  std::string& error) override;
   bool Resolve(const Entry& entry, Playable& out, std::string& error) override;
 
 private:
+  // The objects of a page into 'out', noting the items' URLs (see Resolve).
+  void Take(const upnp::BrowseResult& result, Listing& out);
+
   upnp::MediaServer server_;
   std::string detail_; // "<model>  -  <host>", best effort
+
+  // Items listed lately, and the URL they were listed with: playing one of
+  // those needs no BrowseMetadata round trip first.
+  struct Listed {
+    std::string url;
+    std::chrono::steady_clock::time_point at;
+  };
+  static constexpr auto kFreshFor = std::chrono::minutes(30);
+  static constexpr size_t kMaxListed = 20000;
+  std::mutex listed_mutex_;
+  std::map<std::string, Listed> listed_; // by object id
 };
 
 // SSDP discovery; every reachable MediaServer becomes one DlnaSource.

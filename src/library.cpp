@@ -823,6 +823,148 @@ std::vector<KnownSource> Library::KnownSources() const {
   return out;
 }
 
+bool Library::RenameSource(const std::string& old_key, const std::string& new_key,
+                           const std::function<std::string(const std::string&)>& rewrite) {
+  if (old_key.empty() || old_key == new_key)
+    return false;
+  std::lock_guard<std::mutex> lock(mutex_);
+  bool moved = false;
+  // One of the source's own ids (or an entry's uri or image) as it reads
+  // under the new key.
+  auto own = [&](std::string& id) {
+    if (!rewrite)
+      return;
+    std::string to = rewrite(id);
+    if (to != id) {
+      id = std::move(to);
+      moved = true;
+    }
+  };
+  // A key: true when it was the old one (and its ids are the source's).
+  auto key = [&](std::string& k) {
+    if (k != old_key)
+      return false;
+    k = new_key;
+    moved = true;
+    return true;
+  };
+  // An id inside a favorite folder carries its source's key along.
+  auto encoded = [&](std::string& id) {
+    std::string k, inner;
+    if (DecodeId(id, k, inner) && k == old_key) {
+      own(inner);
+      id = EncodeId(new_key, inner);
+      moved = true;
+    }
+  };
+  // The levels of a place: the source's own ids when it is the source's
+  // place, else (a place in the favorites) maybe ids encoded with its key.
+  auto levels = [&](std::vector<PlaceLevel>& place, bool ours) {
+    for (PlaceLevel& l : place) {
+      if (ours) {
+        own(l.id);
+        own(l.selected);
+      } else {
+        encoded(l.id);
+        encoded(l.selected);
+      }
+    }
+  };
+  auto ref = [&](Ref& r) {
+    if (key(r.source_key)) {
+      own(r.entry.id);
+      own(r.entry.uri);
+      own(r.entry.image);
+    } else {
+      encoded(r.entry.id);
+    }
+  };
+  // A key of a map keyed by Id(key, id).
+  auto rekey_id = [&](const std::string& id_key) {
+    const size_t nl = id_key.find('\n');
+    std::string k = id_key.substr(0, nl);
+    std::string id = nl == std::string::npos ? std::string() : id_key.substr(nl + 1);
+    if (key(k))
+      own(id);
+    else
+      encoded(id);
+    return nl == std::string::npos ? k : Id(k, id);
+  };
+
+  for (Favorite& f : favorites_)
+    ref(f.ref);
+  for (Recent& r : recent_)
+    ref(r.ref);
+
+  // Of two entries that end up under one key, the newer stays.
+  std::map<std::string, Item> progress;
+  for (auto& [id_key, item] : progress_) {
+    const std::string k = rekey_id(id_key);
+    ref(item.ref);
+    const bool ours = key(item.place_source);
+    levels(item.place, ours);
+    auto it = progress.find(k);
+    if (it == progress.end() || it->second.progress.updated < item.progress.updated)
+      progress[k] = std::move(item);
+  }
+  progress_ = std::move(progress);
+
+  std::map<std::string, View> views;
+  for (auto& [id_key, view] : views_) {
+    const std::string k = rekey_id(id_key);
+    auto it = views.find(k);
+    if (it == views.end() || it->second.updated < view.updated)
+      views[k] = view;
+  }
+  views_ = std::move(views);
+
+  std::map<std::string, std::vector<PlaceLevel>> places;
+  for (auto& [k, place] : places_) {
+    std::string kk = k;
+    const bool ours = key(kk);
+    levels(place, ours);
+    if (ours && places.count(kk))
+      continue; // the new key's own place is the newer
+    places[kk] = std::move(place);
+  }
+  places_ = std::move(places);
+
+  // The source itself: its uses go along; a record under the new key
+  // already (found before this ran) takes them over.
+  auto old_it = std::find_if(sources_.begin(), sources_.end(),
+                             [&](const KnownSource& s) { return s.key == old_key; });
+  if (old_it != sources_.end()) {
+    auto new_it = std::find_if(sources_.begin(), sources_.end(),
+                               [&](const KnownSource& s) { return s.key == new_key; });
+    if (new_it != sources_.end()) {
+      new_it->uses += old_it->uses;
+      new_it->used = std::max(new_it->used, old_it->used);
+      if (new_it->image.empty())
+        new_it->image = old_it->image;
+      sources_.erase(old_it);
+    } else {
+      old_it->key = new_key;
+    }
+    moved = true;
+  }
+
+  if (moved)
+    Changed();
+  return moved;
+}
+
+std::vector<std::string> Library::SampleIds(const std::string& key, size_t max) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  std::vector<std::string> out;
+  for (const Favorite& f : favorites_)
+    if (out.size() < max && f.ref.source_key == key && !f.ref.entry.id.empty())
+      out.push_back(f.ref.entry.id);
+  for (const auto& p : progress_)
+    if (out.size() < max && p.second.ref.source_key == key && !p.second.ref.entry.id.empty())
+      out.push_back(p.second.ref.entry.id);
+  return out;
+}
+
 void Library::SetPlace(const std::string& key, const std::vector<PlaceLevel>& levels) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (levels.empty()) {

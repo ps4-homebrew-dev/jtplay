@@ -68,12 +68,12 @@
 .menu-section {
 	height: 26px;
 	margin: 20px 0px 10px 24px;
-	font-size: 19px;
+	font-size: 21px;
 	line-height: 26px;
 	font-weight: bold;
 	letter-spacing: 3px;
 	text-transform: uppercase;
-	color: #6d7a92;
+	color: #8a97ae;
 	white-space: nowrap;
 	overflow: hidden;
 }
