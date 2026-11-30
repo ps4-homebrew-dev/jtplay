@@ -6,8 +6,8 @@ claude.ai.
 
 ## What it plays
 
-- **Local storage**: USB drives, extended storage and `/data` (on a PC:
-  your home folder).
+- **Local storage**: the whole filesystem, USB drives included (on a
+  console under `/mnt/usb0` and on).
 - **Media servers** on your network (UPnP/DLNA): MiniDLNA, Jellyfin,
   Plex, ...
 - **SMB shares** from a NAS, Samba or a Mac, found by themselves.

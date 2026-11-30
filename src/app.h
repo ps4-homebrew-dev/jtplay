@@ -1216,8 +1216,6 @@ private:
   int launch_direction_ = 0;
 
   double toast_deadline_ = 0.0;
-  double launch_started_at_ = 0.0; // Now() when the launch in progress began
-  std::string launch_toast_;        // the "Opening..." toast shown for it, if any
   double info_deadline_ = 0.0;      // watch info bar auto-hide
   bool info_stay_ = false;          // ... not: select brought it up
   bool bind_seekbar_visible_ = false; // the top bar

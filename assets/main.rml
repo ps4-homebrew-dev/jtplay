@@ -108,6 +108,7 @@
 										     data-class-k-image="c.kind == 'image'">
 											<div class="art-img" data-if="c.art != 'none'" data-style-decorator="c.art"/>
 											<div class="art-glyph" data-if="c.art == 'none'">{{c.glyph}}</div>
+											<span class="art-kind" data-if="c.art != 'none' && (c.kind == 'video' || c.kind == 'audio' || c.kind == 'image')">{{c.glyph}}</span>
 											<span class="art-check" data-if="c.watched">&#xE070;</span>
 											<div class="art-prog" data-if="c.kind != 'playing' && c.progress != '0%'">
 												<div class="art-prog-bar" data-style-width="c.progress"/>
@@ -202,6 +203,8 @@
 								<div class="art-bg" data-if="e.bg != 'transparent'" data-style-background-color="e.bg"/>
 								<div class="art-img" data-if="e.art != 'none'" data-style-decorator="e.art"/>
 								<div class="art-glyph" data-if="e.art == 'none'">{{e.icon}}</div>
+								<!-- Over artwork, what kind of media it is. -->
+								<span class="art-kind" data-if="e.art != 'none' && !e.logo && (e.kind == 'video' || e.kind == 'audio' || e.kind == 'image')">{{e.icon}}</span>
 								<span class="art-check" data-if="e.watched">&#xE070;</span>
 								<span class="art-fav" data-if="e.favorite">&#xE17A;</span>
 								<span class="art-playing" data-if="e.playing">&#xE1AB;</span>

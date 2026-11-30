@@ -43,6 +43,22 @@
 	font-size: 30px;
 }
 
+/* A row's tile is small: so is its kind badge. */
+.entry-row .art-kind {
+	right: 3px;
+	bottom: 9px;
+	padding: 0px 4px;
+	font-size: 14px;
+	border-radius: 6px;
+}
+#browse.grid .entry-row .art-kind {
+	right: 10px;
+	bottom: 14px;
+	padding: 2px 8px;
+	font-size: 20px;
+	border-radius: 12px;
+}
+
 /* The corner badges belong to tiles; a row says the same in line. */
 .entry-row .art-check,
 .entry-row .art-fav {

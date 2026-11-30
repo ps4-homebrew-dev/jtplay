@@ -382,6 +382,19 @@ body.home.featured #backdrop-shade {
 }
 
 /* The card of what plays: says so, in the corner. */
+/* Over artwork, the kind of media (video, music, picture): a corner of
+ * its own, as the artwork hides the tile's glyph. */
+.art-kind {
+	position: absolute;
+	right: 10px;
+	bottom: 14px;
+	padding: 2px 8px;
+	font-size: 20px;
+	color: #ffffffe6;
+	background-color: #0b1020cc;
+	border-radius: 12px;
+}
+
 .art-live {
 	position: absolute;
 	top: 12px;

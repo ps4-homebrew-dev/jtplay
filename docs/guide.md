@@ -76,8 +76,8 @@ A large banner at the top shows the card in focus.
 
 **Favorites** shows what you saved. See [Favorites](#favorites).
 
-**Sources** lists everything there is to play: drives, network servers
-and plugins, the ones you use most first.
+**Sources** lists everything there is to play: local storage, network
+servers and plugins, the ones you use most first.
 
 - The list from last time shows at once. Sources are looked for again in
   the background.
@@ -103,8 +103,10 @@ its choice.
   item.
 - **A folder with only one folder in it** is skipped over, on the way in
   and out.
-- **Previews:** rest on a folder from a drive or a server and the info
+- **Previews:** rest on a folder from local storage or a server and the info
   panel lists what is in it.
+- **Artwork** carries a small badge saying what it is: video, music or a
+  picture.
 - **Waiting** always shows as dots by the clock. Back gives up on a folder
   that is still loading.
 - **A folder that fails** says why. Select tries again.
@@ -142,8 +144,9 @@ offered where the source can search:
   can't search by title themselves (Kodi's) are walked instead: four
   levels deep, for at most 15 seconds. From the top of such a server,
   open a folder first.
-- **Drives** search folder and file names below the folder on screen, for
-  at most 10 seconds.
+- **Local storage** searches folder and file names below the folder on
+  screen, for at most 10 seconds. Open a folder first: the whole
+  filesystem is too much.
 - **In Favorites**, search covers your favorites and the folders saved
   there.
 
@@ -258,7 +261,7 @@ choices.
 ## SMB shares
 
 SMB (Windows file sharing) servers are found by themselves, like media
-servers. Their shares are their top folders, and work like a drive.
+servers. Their shares are their top folders, and work like local storage.
 
 - **Found if it announces itself.** Samba with Avahi, Synology, QNAP,
   TrueNAS and macOS (with File Sharing on) do. Windows does not.

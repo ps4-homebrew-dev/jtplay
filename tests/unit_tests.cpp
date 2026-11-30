@@ -157,40 +157,36 @@ void TestRenameSource() {
   // Done once: nothing is left under the old key.
   CHECK(!lib.RenameSource(old_key, new_key));
 
-  // With the ids rewritten, as for a drive in another port.
+  // A drive's own source taken over by Local storage: the same ids, now
+  // under the whole filesystem's key.
   library::Library drive;
   drive.AddFavorite(MakeRef("fs:/mnt/usb0", "/mnt/usb0/Films/x.mkv"), "");
   drive.SetResume(MakeRef("fs:/mnt/usb0", "/mnt/usb0/Films/y.mkv"), 60, 600);
   const std::vector<std::string> sample = drive.SampleIds("fs:/mnt/usb0", 8);
   CHECK_EQ(sample.size(), (size_t)2);
-  browse::FsSource usb1("USB drive 2", "/mnt/usb1");
-  CHECK(drive.RenameSource("fs:/mnt/usb0", "fs:/mnt/usb1", [&](const std::string& id) {
-    return usb1.AdoptedId("fs:/mnt/usb0", id);
+  browse::FsSource local("Local storage", "/");
+  CHECK(drive.RenameSource("fs:/mnt/usb0", local.Key(), [&](const std::string& id) {
+    return local.AdoptedId("fs:/mnt/usb0", id);
   }));
-  CHECK(drive.IsFavorite("fs:/mnt/usb1", "/mnt/usb1/Films/x.mkv"));
-  CHECK(drive.GetProgress("fs:/mnt/usb1", "/mnt/usb1/Films/y.mkv", p));
+  CHECK(drive.IsFavorite("fs:/", "/mnt/usb0/Films/x.mkv"));
+  CHECK(drive.GetProgress("fs:/", "/mnt/usb0/Films/y.mkv", p));
   const std::vector<library::Ref> favs = drive.Favorites();
-  CHECK(!favs.empty() && favs[0].entry.uri == "file:///mnt/usb1/Films/x.mkv");
+  CHECK(!favs.empty() && favs[0].entry.uri == "file:///mnt/usb0/Films/x.mkv");
 }
 
-void TestAdopt(const std::string& scratch) {
-  // A drive's files at another mount point, numbered like a USB port.
-  const std::string root = scratch + "/usb3";
-  ::mkdir(root.c_str(), 0755);
-  ::mkdir((root + "/Films").c_str(), 0755);
-  FILE* f = std::fopen((root + "/Films/x.mkv").c_str(), "w");
-  if (f)
-    std::fclose(f);
-  browse::FsSource here("USB", root);
-  const std::string old_key = "fs:" + scratch + "/usb0";
-  CHECK(here.Adopts(old_key, {scratch + "/usb0/Films/x.mkv"}));
-  CHECK(!here.Adopts(old_key, {scratch + "/usb0/Films/missing.mkv"}));
-  CHECK(!here.Adopts("fs:/data", {"/data/Films/x.mkv"}));
-  CHECK_EQ(here.AdoptedId(old_key, scratch + "/usb0/Films/x.mkv"), root + "/Films/x.mkv");
-  CHECK_EQ(here.AdoptedId(old_key, "/elsewhere"), std::string("/elsewhere"));
-  std::remove((root + "/Films/x.mkv").c_str());
-  ::rmdir((root + "/Films").c_str());
-  ::rmdir(root.c_str());
+void TestAdopt(const std::string&) {
+  // Local storage takes over the sources of single drives, and nothing else.
+  browse::FsSource local("Local storage", "/");
+  CHECK(local.Adopts("fs:/mnt/usb0", {"/mnt/usb0/Films/x.mkv"}));
+  CHECK(local.Adopts("fs:/data", {}));
+  CHECK(local.Adopts("fs:/home/me", {"/home/me/x.mkv"}));
+  CHECK(!local.Adopts("fs:/", {"/x.mkv"}));         // itself
+  CHECK(!local.Adopts("dlna:uuid:1", {"0"}));       // another kind of source
+  CHECK_EQ(local.AdoptedId("fs:/mnt/usb0", "/mnt/usb0/Films/x.mkv"),
+           std::string("/mnt/usb0/Films/x.mkv"));
+  // A source of a folder only (as the tests make) takes over nothing.
+  browse::FsSource folder("Folder", "/mnt/usb3");
+  CHECK(!folder.Adopts("fs:/mnt/usb0", {"/mnt/usb0/Films/x.mkv"}));
 }
 
 void TestDlnaSearchOffered() {

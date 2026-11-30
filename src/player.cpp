@@ -1111,9 +1111,9 @@ void Player::UpdateTracks(const mpv_node* list) {
         if (NodeFlag(MapGet(track, "external")))
           append("External");
       } else if (is_video) {
+        append(codec);
         append(ResolutionName(NodeInt(MapGet(track, "demux-w"), 0),
                               NodeInt(MapGet(track, "demux-h"), 0)));
-        append(codec);
       } else {
         append(codec);
         // A layout the container doesn't name comes out as "unknownN".

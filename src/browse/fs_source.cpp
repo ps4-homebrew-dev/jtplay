@@ -180,103 +180,20 @@ bool FsSource::Search(const std::string& folder_id, const std::string& query, Li
   return true;
 }
 
-namespace {
-
-// "/mnt/usb3" -> "/mnt/usb": the kind of mount point, which a drive moved
-// to another port keeps.
-std::string MountKind(const std::string& root) {
-  size_t end = root.size();
-  while (end > 0 && std::isdigit((unsigned char)root[end - 1]))
-    end--;
-  return end < root.size() ? root.substr(0, end) : std::string();
+// Local storage is the whole filesystem now. Sources there were once one
+// per drive ("fs:/mnt/usb0", "fs:/data", a PC's home folder): what was
+// saved under those is taken over here. Their ids are absolute paths, so
+// they read the same.
+bool FsSource::Adopts(const std::string& key, const std::vector<std::string>&) const {
+  return root_ == "/" && key.compare(0, 3, "fs:") == 0 && key != Key();
 }
 
-bool Exists(const std::string& path) {
-  struct stat st = {};
-  return ::stat(path.c_str(), &st) == 0;
-}
-
-} // namespace
-
-bool FsSource::Adopts(const std::string& key, const std::vector<std::string>& ids) const {
-  if (key.compare(0, 3, "fs:") != 0 || ids.empty())
-    return false;
-  const std::string old_root = key.substr(3);
-  const std::string kind = MountKind(root_);
-  // (Asked only of a key not found this time: no drive is in that port
-  // now, though its empty mount point may be there.)
-  if (kind.empty() || old_root == root_ || MountKind(old_root) != kind)
-    return false; // not a numbered mount of the same kind
-  size_t under = 0, here = 0;
-  for (const std::string& id : ids) {
-    if (id.compare(0, old_root.size() + 1, old_root + "/") != 0)
-      continue;
-    under++;
-    if (Exists(AdoptedId(key, id)))
-      here++;
-  }
-  return under > 0 && here * 2 > under;
-}
-
-std::string FsSource::AdoptedId(const std::string& key, const std::string& id) const {
-  if (key.compare(0, 3, "fs:") != 0)
-    return id;
-  const std::string old_root = key.substr(3);
-  for (const char* prefix : {"", "file://"}) {
-    const std::string from = prefix + old_root;
-    if (id == from)
-      return prefix + root_;
-    if (id.compare(0, from.size() + 1, from + "/") == 0)
-      return std::string(prefix) + root_ + id.substr(from.size());
-  }
+std::string FsSource::AdoptedId(const std::string&, const std::string& id) const {
   return id;
 }
 
-namespace {
-
-bool IsDirectory(const std::string& path) {
-  struct stat st = {};
-  return ::stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-}
-
-#if defined(__ORBIS__)
-// A mount point with nothing in it is a USB port without a drive.
-bool HasEntries(const std::string& path) {
-  DIR* d = ::opendir(path.c_str());
-  if (!d)
-    return false;
-  bool any = false;
-  while (struct dirent* de = ::readdir(d)) {
-    if (std::strcmp(de->d_name, ".") != 0 && std::strcmp(de->d_name, "..") != 0) {
-      any = true;
-      break;
-    }
-  }
-  ::closedir(d);
-  return any;
-}
-#endif
-
-} // namespace
-
 bool FsProvider::Discover(std::vector<SourcePtr>& out, std::string&) {
-#if defined(__ORBIS__)
-  for (int i = 0; i < 8; i++) {
-    const std::string path = "/mnt/usb" + std::to_string(i);
-    if (IsDirectory(path) && HasEntries(path))
-      out.push_back(std::make_shared<FsSource>("USB drive " + std::to_string(i + 1), path));
-  }
-  if (IsDirectory("/mnt/ext0") && HasEntries("/mnt/ext0"))
-    out.push_back(std::make_shared<FsSource>("Extended storage", "/mnt/ext0"));
-  if (IsDirectory("/data"))
-    out.push_back(std::make_shared<FsSource>("Internal storage", "/data"));
-#else
-  if (const char* home = std::getenv("HOME")) {
-    if (*home && IsDirectory(home) && std::string(home) != "/")
-      out.push_back(std::make_shared<FsSource>("Home folder", home));
-  }
-#endif
-  out.push_back(std::make_shared<FsSource>("Entire filesystem", "/"));
+  out.push_back(std::make_shared<FsSource>("Local storage", "/"));
   return true;
 }
 

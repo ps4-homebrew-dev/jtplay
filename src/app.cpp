@@ -760,23 +760,6 @@ void App::Update() {
     Set("back_hold", bind_back_hold_, hold);
   }
 
-  // An item that takes its time to open (a slow server, a plugin minting
-  // its URL): after a few seconds, that it is still being opened, for how
-  // long, and how to give up on it -- not just the dots by the clock.
-  if (launch_request_ && !launch_behind_ && now - launch_started_at_ >= kSlowOpenSec) {
-    char text[64];
-    std::snprintf(text, sizeof(text), " \u2013 %d s. Back to cancel",
-                  (int)(now - launch_started_at_));
-    const std::string toast = "Opening " + DisplayName(launch_entry_) + text;
-    if (bind_toast_ != toast)
-      ShowToast(toast, icon::kResume);
-    launch_toast_ = toast;
-  } else if (!launch_toast_.empty()) {
-    if (bind_toast_ == launch_toast_)
-      Set("toast", bind_toast_, Rml::String()); // opened (or not): it is over
-    launch_toast_.clear();
-  }
-
   if (!bind_toast_.empty() && now > toast_deadline_)
     Set("toast", bind_toast_, Rml::String());
 

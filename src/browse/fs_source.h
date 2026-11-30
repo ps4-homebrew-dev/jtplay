@@ -28,8 +28,7 @@ public:
   std::string SearchHint(const std::string& folder_id) const override;
   bool Search(const std::string& folder_id, const std::string& query, Listing& out,
               std::string& error) override;
-  // A drive of the same kind (USB) left in another port: when most of the
-  // files saved from there are here, at the same place under this root.
+  // What was saved under the sources of single drives, which this replaces.
   bool Adopts(const std::string& key, const std::vector<std::string>& ids) const override;
   std::string AdoptedId(const std::string& key, const std::string& id) const override;
 
@@ -38,9 +37,8 @@ private:
   std::string root_;
 };
 
-// Offers the places media usually lives as their own sources, so they are
-// one press away: USB drives and /data on the console, the home directory
-// on a PC; plus the whole filesystem as a last resort.
+// Offers "Local storage": the whole filesystem (USB drives are under
+// /mnt/usb0 and on, on a console).
 class FsProvider : public Provider {
 public:
   const char* Name() const override { return "fs"; }
