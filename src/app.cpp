@@ -273,12 +273,26 @@ void App::LoadSettings() {
       options_hint_left_ = std::max(0, std::atoi(value.c_str()));
     } else if (key == "sub_scale") {
       player_->SetSubtitleScale(std::clamp(std::atof(value.c_str()), 0.5, 2.5));
+    } else if (key.compare(0, 4, "smb.") == 0) {
+      // "smb.<host>.user" and "smb.<host>.password": a server's sign-in
+      // (the host name has dots of its own; the field is after the last).
+      const size_t dot = key.rfind('.');
+      const std::string host = dot > 4 ? key.substr(4, dot - 4) : std::string();
+      const std::string field = key.substr(dot + 1);
+      if (!host.empty() && field == "user")
+        smb_sign_ins_[host].first = value;
+      else if (!host.empty() && field == "password")
+        smb_sign_ins_[host].second = value;
     } else if (key.compare(0, 7, "plugin.") == 0) {
       // "plugin.<plugin id>.<setting>": a plugin's own (see BuildSettings).
       // Kept as found, whether or not that plugin is around this time.
       plugin_settings_->SetNamed(key.substr(7), value);
     }
   }
+#ifdef JTPLAY_SMB
+  for (const auto& sign_in : smb_sign_ins_)
+    smb::SetCredentials(sign_in.first, {sign_in.second.first, sign_in.second.second});
+#endif
   if (restored)
     SaveSettings();
 }
@@ -307,6 +321,9 @@ void App::SaveSettings() {
       << "options_hint=" << options_hint_left_ << "\n";
   for (const auto& setting : plugin_settings_->All())
     out << "plugin." << setting.first << "=" << setting.second << "\n";
+  for (const auto& sign_in : smb_sign_ins_)
+    out << "smb." << sign_in.first << ".user=" << sign_in.second.first << "\n"
+        << "smb." << sign_in.first << ".password=" << sign_in.second.second << "\n";
   // Whole or not at all: a console switched off mid-write must not come
   // back with half its settings. Written on the Disk lane, which keeps the
   // fsync out of the frame the setting was changed in; one after another
@@ -520,6 +537,7 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
   ctor.Bind("busy", &bind_busy_);
   ctor.Bind("browse_loading", &bind_browse_loading_);
   ctor.Bind("browse_error", &bind_browse_error_);
+  ctor.Bind("browse_signin", &bind_browse_signin_);
 
   ctor.Bind("tabs", &tab_rows_);
   ctor.Bind("sel_tab", &sel_tab_);

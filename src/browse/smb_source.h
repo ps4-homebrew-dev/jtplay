@@ -20,6 +20,8 @@ public:
   explicit SmbSource(smb::Server server);
 
   const std::string& Name() const override { return server_.name; }
+  // Its host name: what its sign-in is kept under (smb::SetCredentials).
+  const std::string& Host() const { return server_.host; }
   const std::string& Detail() const override { return detail_; }
   const char* Icon() const override { return icon::kServer; }
   // By host name, which outlives an address handed out again by DHCP.

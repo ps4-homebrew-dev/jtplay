@@ -672,6 +672,14 @@ private:
   // PluginOf() is null for a source that is not a plugin's.
   std::shared_ptr<browse::JsPlugin> PluginOf(const std::string& source_key) const;
   void AddPluginSettingsEntry(const std::string& source_key);
+  // SMB servers' sign-ins (app_browse.cpp): the server of 'source' (null
+  // or not an SMB server: nothing), asked for a user name and password,
+  // or forgotten; 'then' runs once one is given.
+  void AddSmbSignInEntry(const browse::SourcePtr& source);
+  bool SmbSignInWanted(); // the folder on screen failed for want of one
+  void PromptSmbSignIn(const browse::SourcePtr& source, std::function<void()> then);
+  void SetSmbSignIn(const std::string& host, const std::string& user,
+                    const std::string& password);
   void OpenPluginMenu(const std::shared_ptr<browse::JsPlugin>& plugin, int selection = 0);
   void ClosePluginMenu();
   // The settings one plugin declares, as rows for the Settings page or for
@@ -899,6 +907,8 @@ private:
   // meanwhile); and what went wrong with the folder on screen.
   bool bind_browse_loading_ = false;
   Rml::String bind_browse_error_;
+  // ... and it is one that signing in to its SMB server may mend.
+  bool bind_browse_signin_ = false;
   bool bind_watching_ = false;     // a playback session is on
   bool bind_fullscreen_ = false;   // ... and has the screen (chrome hidden)
   // --- Memory overlay (Settings > Diagnostics) ---------------------------
@@ -1124,6 +1134,9 @@ private:
   std::shared_ptr<browse::PluginSettings> plugin_settings_ =
     std::make_shared<browse::PluginSettings>();
   uint64_t saved_plugin_settings_ = 0; // plugin_settings_->Revision() last written
+  // SMB servers' sign-ins, by host name: (user, password). Kept in the
+  // settings file, and handed to the SMB client (smb::SetCredentials).
+  std::map<std::string, std::pair<std::string, std::string>> smb_sign_ins_;
   browse::SourcePtr current_source_;   // source being browsed, or null
   std::vector<BrowseLevel> path_;      // root first
   browse::Entry playing_;              // item in the player right now

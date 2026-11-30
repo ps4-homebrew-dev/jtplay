@@ -475,9 +475,15 @@ beside it.
 
 Things to know:
 
-- Shares are read as a guest. A share that needs a user name and password
-  says it cannot be opened; let guests read it (in Samba, `guest ok = yes`)
-  to watch from it.
+- Shares are read as a guest until the server is given a user name and
+  password. A share (or a server's list of shares) that turns guests away
+  says so, and select there asks for them, then tries again. The options
+  menu, inside a server or on it in the Sources list, has *Sign in...*,
+  or once signed in *Signed in as* (to change it) and *Sign out*. A user of
+  a domain is typed `DOMAIN\user`.
+- A sign-in is for the whole server, and kept in `settings.ini` (as
+  `smb.<host>.user` and `smb.<host>.password`), the password as typed: as
+  private as that file is. Use an account that can only read.
 - A server is found only if it announces itself. Samba does with Avahi
   running, Synology, QNAP and TrueNAS do by default, macOS does with File
   Sharing on; Windows does not, so its shares are not found.

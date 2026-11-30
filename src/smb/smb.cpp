@@ -63,69 +63,125 @@ std::string ErrorOf(smb2_context* ctx, const std::string& what) {
   return what + (detail && *detail ? ": " + std::string(detail) : std::string());
 }
 
-// Which of the two guest sign-ins (see ConnectGuest) a server took last, by
+std::mutex g_mutex;
+// Which of the two guest sign-ins (see SignIn) a server took last, by
 // address: tried first next time, so a connection is one round trip.
-std::mutex g_guest_mutex;
 std::map<std::string, int> g_guest_form;
+std::map<std::string, std::string> g_hosts;       // address -> host name
+std::map<std::string, Credentials> g_credentials; // host name -> its sign-in
+// Goes up with every change of credentials: connections kept for reuse
+// (ReadFile) are not reused across one.
+std::atomic<unsigned> g_credentials_generation{0};
 
-// The reason a share would not let us in, for the user: what libsmb2 says
-// is a status code.
-std::string RefusalOf(smb2_context* ctx, const std::string& share) {
+bool CredentialsFor(const std::string& server, Credentials& out) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  const auto host = g_hosts.find(Lower(server));
+  if (host == g_hosts.end())
+    return false;
+  const auto it = g_credentials.find(host->second);
+  if (it == g_credentials.end())
+    return false;
+  out = it->second;
+  return true;
+}
+
+bool Refused(smb2_context* ctx) {
   switch ((uint32_t)smb2_get_nterror(ctx)) {
   case SMB2_STATUS_ACCESS_DENIED:
   case SMB2_STATUS_LOGON_FAILURE:
   case SMB2_STATUS_ACCOUNT_DISABLED:
-    return share == "IPC$" ? "this server does not let guests list its shares"
-                           : "'" + share + "' needs a user name and password";
+  case SMB2_STATUS_ACCOUNT_RESTRICTION:
+  case SMB2_STATUS_PASSWORD_EXPIRED:
+  case SMB2_STATUS_WRONG_PASSWORD:
+    return true;
   default:
-    return "";
+    return false;
   }
 }
 
-// Signs in to 'share' as a guest: an empty user with an empty password, or
-// with none at all (servers differ in which of the two they take for a
-// guest; websrv tries both too). Returns the connected context, or null
-// with 'error' set.
-smb2_context* ConnectGuest(const std::string& server, const std::string& share,
-                           std::string& error) {
+// Signs in to 'share' with the credentials set for 'server', or else as a
+// guest: an empty user with an empty password, or with none at all
+// (servers differ in which of the two they take for a guest; websrv tries
+// both too). Returns the connected context, or null with 'error' set; a
+// refusal is kNeedsSignIn or kSignInRefused, which signing in may fix.
+smb2_context* SignIn(const std::string& server, const std::string& share, std::string& error) {
+  Credentials credentials;
+  const bool signed_in = CredentialsFor(server, credentials) && !credentials.user.empty();
+
   int first = 0;
-  {
-    std::lock_guard<std::mutex> lock(g_guest_mutex);
+  if (!signed_in) {
+    std::lock_guard<std::mutex> lock(g_mutex);
     const auto it = g_guest_form.find(server);
     if (it != g_guest_form.end())
       first = it->second;
   }
-  std::string refusal;
-  for (int attempt = 0; attempt < 2; attempt++) {
+  bool refused = false;
+  for (int attempt = 0; attempt < (signed_in ? 1 : 2); attempt++) {
     if (net::Cancelled()) {
       error = net::kCancelledError;
       return nullptr;
     }
-    const int form = (first + attempt) % 2;
     smb2_context* ctx = NewContext();
     if (!ctx) {
       error = "cannot create an SMB context";
       return nullptr;
     }
-    smb2_set_user(ctx, "");
-    smb2_set_password(ctx, form == 0 ? "" : nullptr);
-    if (smb2_connect_share(ctx, server.c_str(), share.c_str(), "") == 0) {
-      std::lock_guard<std::mutex> lock(g_guest_mutex);
-      g_guest_form[server] = form;
+    const int form = (first + attempt) % 2;
+    std::string user;
+    if (signed_in) {
+      // "DOMAIN\user": the domain apart, as NTLM wants it.
+      user = credentials.user;
+      const size_t slash = user.find('\\');
+      if (slash != std::string::npos) {
+        smb2_set_domain(ctx, user.substr(0, slash).c_str());
+        user.erase(0, slash + 1);
+      }
+      smb2_set_user(ctx, user.c_str());
+      smb2_set_password(ctx, credentials.password.c_str());
+    } else {
+      smb2_set_user(ctx, "");
+      smb2_set_password(ctx, form == 0 ? "" : nullptr);
+    }
+    if (smb2_connect_share(ctx, server.c_str(), share.c_str(), user.c_str()) == 0) {
+      if (!signed_in) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_guest_form[server] = form;
+      }
       return ctx;
     }
-    const std::string why = RefusalOf(ctx, share);
-    if (!why.empty())
-      refusal = why;
+    refused = refused || Refused(ctx);
     error = ErrorOf(ctx, "cannot connect to " + server + "/" + share);
     smb2_destroy_context(ctx);
   }
-  if (!refusal.empty())
-    error = refusal;
+  if (refused)
+    error = signed_in ? kSignInRefused : kNeedsSignIn;
   return nullptr;
 }
 
 } // namespace
+
+void SetCredentials(const std::string& host, const Credentials& credentials) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (credentials.user.empty())
+    g_credentials.erase(Lower(host));
+  else
+    g_credentials[Lower(host)] = credentials;
+  g_credentials_generation++;
+}
+
+bool GetCredentials(const std::string& host, Credentials& out) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  const auto it = g_credentials.find(Lower(host));
+  if (it == g_credentials.end())
+    return false;
+  out = it->second;
+  return true;
+}
+
+void NoteServer(const std::string& address, const std::string& host) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_hosts[Lower(address)] = Lower(host);
+}
 
 // ---------------------------------------------------------------------------
 // Discovery
@@ -230,8 +286,10 @@ bool DiscoverServers(int wait_ms, std::vector<Server>& out, std::string& error) 
     // One server may announce itself more than once (an interface each).
     const bool known = std::any_of(out.begin(), out.end(),
                                    [&](const Server& o) { return o.host == s.host; });
-    if (!known)
+    if (!known) {
+      NoteServer(s.address, s.host);
       out.push_back(std::move(s));
+    }
   }
   return true;
 }
@@ -299,7 +357,7 @@ void OnShares(smb2_context* ctx, int status, void* data, void* cookie) {
 } // namespace
 
 bool ListShares(const std::string& server, std::vector<std::string>& out, std::string& error) {
-  smb2_context* ctx = ConnectGuest(server, "IPC$", error);
+  smb2_context* ctx = SignIn(server, "IPC$", error);
   if (!ctx)
     return false;
 
@@ -363,7 +421,7 @@ Client::~Client() {
 }
 
 bool Client::Connect(const std::string& server, const std::string& share, std::string& error) {
-  impl_->ctx = ConnectGuest(server, share, error);
+  impl_->ctx = SignIn(server, share, error);
   if (!impl_->ctx)
     return false;
   const uint32_t max_read = smb2_get_max_read_size(impl_->ctx);
@@ -454,6 +512,7 @@ namespace {
 
 // A folder of pictures is a file each, so a thread keeps its connection to
 // the share it read from last: one sign-in for the folder, not one a cover.
+// (Not across a change of credentials: see g_credentials_generation.)
 struct Cached {
   std::string key;
   std::unique_ptr<Client> client;
@@ -497,7 +556,8 @@ bool ReadFile(const std::string& uri, size_t max_bytes, std::string& body, std::
     return false;
   }
   thread_local Cached cached;
-  const std::string key = Lower(parts.server) + "/" + Lower(parts.share);
+  const std::string key = Lower(parts.server) + "/" + Lower(parts.share) + "#" +
+                          std::to_string(g_credentials_generation.load());
 
   // The kept connection first; if it has gone stale (the server closed it
   // while the thread was idle), once more on a new one.

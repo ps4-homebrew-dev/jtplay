@@ -15,6 +15,9 @@
 #include "gamepad.h"
 #include "browse/js_source.h"
 #include "browse/natural_sort.h"
+#ifdef JTPLAY_SMB
+#include "browse/smb_source.h"
+#endif
 #include "icons.h"
 
 using namespace appdetail;
@@ -535,6 +538,7 @@ void App::RebuildEntryRows() {
   entry_total_ = shown ? (int)shown->raw.size() : 0;
   Set("filter_text", bind_filter_text_, shown ? shown->filter : std::string());
   Set("browse_error", bind_browse_error_, shown ? shown->error : std::string());
+  Set("browse_signin", bind_browse_signin_, SmbSignInWanted());
   sel_entry_ = std::clamp(sel_entry_, 0, std::max(0, entry_count_ - 1));
   entry_rows_dirty_ = true;
   SyncEntryWindow();
@@ -886,8 +890,11 @@ void App::ActivateSelection() {
     return;
   }
   if (!e) {
-    // Nothing listed because listing failed: select tries again.
-    if (const BrowseLevel* level = CurrentLevel(); level && !level->error.empty())
+    // Nothing listed because listing failed: select tries again, after
+    // asking for a sign-in where that is what it failed for.
+    if (SmbSignInWanted())
+      PromptSmbSignIn(current_source_, [this] { RefreshContainer(); });
+    else if (const BrowseLevel* level = CurrentLevel(); level && !level->error.empty())
       RefreshContainer();
     return;
   }
@@ -1396,6 +1403,7 @@ void App::OpenMenu() {
             ToggleSourceFavorite(s);
             RebuildEntryRows();
           }});
+        AddSmbSignInEntry(source.source);
       } else {
         AddMenuItem({"Forget this source", nullptr, [this, key = source.key](int) {
           library_.ForgetSource(key);
@@ -1473,6 +1481,10 @@ void App::OpenMenu() {
       [this] { return std::string(sort_desc_ ? "Descending" : "Ascending"); },
       [this](int) { SetSort(sort_mode_, !sort_desc_); }});
     view_row();
+
+    // An SMB server's sign-in, inside it.
+    if (!listed && !path_.empty() && !InFavoritesTree())
+      AddSmbSignInEntry(current_source_);
 
     // The plugin this is from: of the source, or in Favorites and Continue
     // watching, of the item in focus.
@@ -2430,4 +2442,97 @@ void App::RequestSearch(const std::string& query) {
       scroll_entries_pending_ = true;
     });
   });
+}
+
+// ---------------------------------------------------------------------------
+// SMB sign-ins
+// ---------------------------------------------------------------------------
+//
+// An SMB share is read as a guest until its server is given a user name and
+// password: asked for when a folder fails for want of one (select on it),
+// or from the options menu inside the server or on it in the list of
+// sources. Kept by the server's host name in the settings file.
+
+namespace {
+
+#ifdef JTPLAY_SMB
+const browse::SmbSource* AsSmb(const browse::SourcePtr& source) {
+  return dynamic_cast<const browse::SmbSource*>(source.get());
+}
+#endif
+
+} // namespace
+
+bool App::SmbSignInWanted() {
+#ifdef JTPLAY_SMB
+  const BrowseLevel* level = CurrentLevel();
+  return level && AsSmb(current_source_) && smb::IsSignInError(level->error);
+#else
+  return false;
+#endif
+}
+
+void App::SetSmbSignIn(const std::string& host, const std::string& user,
+                       const std::string& password) {
+  if (user.empty())
+    smb_sign_ins_.erase(host);
+  else
+    smb_sign_ins_[host] = {user, password};
+#ifdef JTPLAY_SMB
+  smb::SetCredentials(host, {user, password});
+#endif
+  SaveSettings();
+}
+
+void App::PromptSmbSignIn(const browse::SourcePtr& source, std::function<void()> then) {
+#ifdef JTPLAY_SMB
+  const browse::SmbSource* smb = AsSmb(source);
+  if (!smb)
+    return;
+  const std::string host = smb->Host();
+  const std::string name = smb->Name();
+  const auto known = smb_sign_ins_.find(host);
+  const std::string user = known == smb_sign_ins_.end() ? std::string() : known->second.first;
+  OpenTextEntry("User name for " + name, user, kSmbSignInMaxLength, false,
+    [this, host, then](const std::string& user) {
+      OpenTextEntry("Password for " + user, std::string(), kSmbSignInMaxLength, true,
+        [this, host, user, then](const std::string& password) {
+          SetSmbSignIn(host, user, password);
+          ShowToast("Signed in as " + user, icon::kServer);
+          if (then)
+            then();
+        });
+    });
+#else
+  (void)source;
+  (void)then;
+#endif
+}
+
+void App::AddSmbSignInEntry(const browse::SourcePtr& source) {
+#ifdef JTPLAY_SMB
+  const browse::SmbSource* smb = AsSmb(source);
+  if (!smb)
+    return;
+  const std::string host = smb->Host();
+  const auto known = smb_sign_ins_.find(host);
+  MenuSection("Server");
+  if (known == smb_sign_ins_.end()) {
+    AddMenuItem({"Sign in\u2026", nullptr, [this, source](int) {
+      PromptSmbSignIn(source, [this] { RefreshContainer(); });
+    }});
+    return;
+  }
+  const std::string user = known->second.first;
+  AddMenuItem({"Signed in as", [user] { return user; }, [this, source](int) {
+    PromptSmbSignIn(source, [this] { RefreshContainer(); });
+  }});
+  AddMenuItem({"Sign out", nullptr, [this, host](int) {
+    SetSmbSignIn(host, std::string(), std::string());
+    ShowToast("Signed out; reading as a guest", icon::kServer);
+    RefreshContainer();
+  }});
+#else
+  (void)source;
+#endif
 }

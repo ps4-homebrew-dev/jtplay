@@ -49,6 +49,8 @@ inline constexpr size_t kFolderNameMaxLength = 60;
 // What a plugin's text setting may be: a sign-in token runs to a couple of
 // thousand characters.
 inline constexpr size_t kTextSettingMaxLength = 8192;
+// An SMB user name ("DOMAIN\user") or password.
+inline constexpr size_t kSmbSignInMaxLength = 256;
 // A setting with more choices than this lists them in a menu on select
 // (left / right still step through them).
 inline constexpr size_t kChoiceMenuFrom = 4;

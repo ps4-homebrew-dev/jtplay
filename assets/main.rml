@@ -227,7 +227,8 @@
 							<div class="failed-icon">&#xE193;</div>
 							<div class="failed-title">This did not load</div>
 							<div class="failed-why">{{browse_error}}</div>
-							<div class="failed-keys">Select tries again, back leaves</div>
+							<div class="failed-keys" data-if="!browse_signin">Select tries again, back leaves</div>
+							<div class="failed-keys" data-if="browse_signin">Select signs in, back leaves</div>
 						</div>
 					</div>
 					<!-- Grid: what the focused tile is, along the bottom. -->

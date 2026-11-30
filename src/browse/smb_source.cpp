@@ -68,6 +68,7 @@ bool SplitSmbId(const std::string& id, std::string& share, std::string& path) {
 // ---------------------------------------------------------------------------
 
 SmbSource::SmbSource(smb::Server server) : server_(std::move(server)) {
+  smb::NoteServer(server_.address, server_.host);
   const size_t colon = server_.address.rfind(':');
   const std::string address =
     colon == std::string::npos || server_.address.substr(colon + 1) != "445"

@@ -5,8 +5,11 @@
 // the player (mpv has no SMB of its own: see AddMpvProtocol) and the
 // artwork cache.
 //
-// A file is named by "smb2://<address>:<port>/<share>/<path>". Everything
-// is read as a guest: there are no credentials to carry.
+// A file is named by "smb2://<address>:<port>/<share>/<path>", which carries
+// no credentials: a server is signed in to as a guest, or with the user
+// name and password set for it with SetCredentials(), looked up by the
+// server's host name (as an address may change, and a URI holds the
+// address, discovery notes which host each address is).
 //
 // All of it blocks; none of it is for the UI thread. libsmb2 cannot be
 // interrupted in a call, so a request given up on (net/cancel.h) is noticed
@@ -38,6 +41,28 @@ struct Server {
 // so; Windows does not. False with 'error' only when it could not listen.
 bool DiscoverServers(int wait_ms, std::vector<Server>& out, std::string& error);
 
+// A user name and password for a server. 'user' may be "DOMAIN\user".
+struct Credentials {
+  std::string user;
+  std::string password;
+};
+
+// The credentials for 'host' (a Server's host name); empty ones go back to
+// signing in as a guest. Any thread.
+void SetCredentials(const std::string& host, const Credentials& credentials);
+bool GetCredentials(const std::string& host, Credentials& out);
+
+// That 'address' is 'host' (DiscoverServers does it for what it finds).
+void NoteServer(const std::string& address, const std::string& host);
+
+// The errors that signing in may fix, as the user sees them: a guest that
+// is turned away, and credentials that are not accepted.
+inline constexpr const char* kNeedsSignIn = "This needs a user name and password.";
+inline constexpr const char* kSignInRefused = "The user name or password was not accepted.";
+inline bool IsSignInError(const std::string& error) {
+  return error == kNeedsSignIn || error == kSignInRefused;
+}
+
 // "smb2://server/share/dir/file" in parts; 'path' is "/dir/file" ("/" for
 // the share's root). False when 'uri' is not one.
 struct Uri {
@@ -55,11 +80,12 @@ struct DirEntry {
   int64_t mtime = 0; // seconds since the epoch
 };
 
-// The disk shares of 'server' that are for browsing: not printers, not
+// The disk shares of 'server' ("address:port") that are for browsing: not printers, not
 // IPC$, not hidden ones (ADMIN$, C$).
 bool ListShares(const std::string& server, std::vector<std::string>& out, std::string& error);
 
-// One connection to one share, as a guest. Not for sharing between threads.
+// One connection to one share, signed in as the credentials for its server
+// say (or as a guest). Not for sharing between threads.
 class Client {
 public:
   Client();
