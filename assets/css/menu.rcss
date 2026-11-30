@@ -274,7 +274,7 @@
 }
 
 /* ------------------------------------------------------------------ */
-/* The folder picker (src/app_sheet.cpp)                              */
+/* The folder picker (src/ui/folder_picker.h)                         */
 /* ------------------------------------------------------------------ */
 
 /* A file dialog in the middle of the screen, always the same size, so

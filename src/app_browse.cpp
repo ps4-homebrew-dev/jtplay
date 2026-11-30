@@ -1255,7 +1255,7 @@ void App::AddFavoriteActions(const browse::Entry* entry) {
     if (library_.IsFavorite(ref.source_key, ref.entry.id)) {
       // (Its name in Favorites; where it is from keeps its own.)
       AddMenuItem({"Move\u2026", nullptr, [this, ref, e](int) {
-        OpenSaveSheet(ref, DisplayName(e));
+        PickFolderToSave(ref, DisplayName(e));
       }});
       AddMenuItem({"Rename\u2026", nullptr, [this, ref, e](int) {
         OpenTextEntry("Rename favorite", DisplayName(e), kFolderNameMaxLength, false,
@@ -1431,7 +1431,7 @@ void App::OpenMenu() {
     if (library::Ref search; SavedSearchRef(search) &&
                              !library_.IsFavorite(search.source_key, search.entry.id))
       AddMenuItem({"Save search\u2026", nullptr, [this, search](int) {
-        OpenSaveSheet(search, search.entry.name);
+        PickFolderToSave(search, search.entry.name);
       }});
     if (filtered)
       AddMenuItem({"Clear filter", nullptr, [this](int) { ClearFilter(); }});
@@ -1661,7 +1661,7 @@ void App::AddFavoriteFolderActions(const browse::Entry& entry,
   if (!library::FavoriteFolderFromEntryId(entry.id, folder) ||
       !library_.FindFavoriteFolder(folder, f))
     return;
-  AddMenuItem({"Move\u2026", nullptr, [this, f](int) { OpenFolderMoveSheet(f.id); }});
+  AddMenuItem({"Move\u2026", nullptr, [this, f](int) { PickFolderToMove(f.id); }});
   AddMenuItem({"Rename\u2026", nullptr, [this, f](int) {
     OpenTextEntry("Rename folder", f.name, kFolderNameMaxLength, false,
                   [this, f](const std::string& name) {

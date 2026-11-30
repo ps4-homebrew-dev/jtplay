@@ -35,6 +35,7 @@
 #include "player.h"
 #include "upnp/ssdp.h"
 #include "util/worker.h"
+#include "ui/folder_picker.h"
 #include "ui/sign_in_dialog.h"
 #include "ui/text_dialog.h"
 #include "visualizer.h"
@@ -298,7 +299,7 @@ private:
   bool IdentifyIn(const browse::Entry& entry, const browse::SourcePtr& source,
                   library::Ref& out) const;
   // Triangle: removes a favorite; adds anything else, into the folder of
-  // favorites chosen in the folder picker (see OpenSaveSheet).
+  // favorites chosen in the folder picker (see PickFolderToSave).
   void ToggleFavorite(const browse::Entry& entry);
   // A source as a favorite: its top folder, kept against the source's key,
   // with its picture (its logo, or artwork seen in it).
@@ -552,47 +553,12 @@ private:
   void NewFavoritesFolder();
 
   // --- The folder picker ---------------------------------------------------
-  // Where something goes in Favorites: a dialog in the middle of the
-  // screen, as file dialogs are. The path to the folder on screen, the
-  // folders in it (".." up first, below the top), and New folder, Cancel
-  // and OK; OK saves (or moves) into the folder on screen. (Named "sheet"
-  // in the code, after what it first was.)
-  struct SheetRow {      // a row, for the data model
-    Rml::String icon;
-    Rml::String label;
-    Rml::String detail;  // a folder's count of what is in it
-    Rml::String kind;    // "up", "folder"
-    bool current = false; // where it is now, or leads there
-  };
-  struct SheetLine {     // what a row stands for
-    enum class Kind { Up, Folder } kind;
-    std::string folder;
-  };
-  enum SheetButton { kSheetNewFolder, kSheetCancel, kSheetOk, kSheetButtons };
-  // 'ref' as the library keeps it, 'name' as it is shown.
-  void OpenSaveSheet(const library::Ref& ref, const std::string& name);
-  void OpenFolderMoveSheet(const std::string& folder);
-  // Shows the folder 'at' ("" the top), on the row of folder 'select' if
-  // given.
-  void SheetShow(const std::string& at, const std::string& select = std::string());
-  void SheetChoose(const std::string& folder);
-  void SheetUp();
-  void CloseSheet();
-  void HandleKeySheet(Rml::Event& event, int key);
-  bool sheet_folder_mode_ = false;   // moving a folder (sheet_folder_), not a favorite
-  std::string sheet_folder_;
-  library::Ref sheet_ref_;
-  bool sheet_was_favorite_ = false;
-  std::string sheet_current_;        // the folder it is in now, if it is in one
-  std::string sheet_at_;             // the folder on screen, "" the top
-  std::vector<SheetLine> sheet_lines_;
-  std::vector<SheetRow> sheet_rows_;
-  int sel_sheet_row_ = 0;
-  int sel_sheet_button_ = kSheetOk;
-  bool bind_sheet_open_ = false;
-  bool bind_sheet_on_buttons_ = true; // the focus on the buttons, not the list
-  Rml::String bind_sheet_title_;
-  Rml::String bind_sheet_path_;      // the folder on screen, from the top
+  // Saving to and moving within Favorites, through the folder picker
+  // (app_favorites.cpp). 'ref' as the library keeps it, 'name' as shown.
+  void PickFolderToSave(const library::Ref& ref, const std::string& name);
+  void PickFolderToMove(const std::string& folder);
+  void NewFolderInPicker(const std::string& parent);
+  std::string FavoriteFolderName(const std::string& folder) const; // "Favorites" for ""
   // A source as listed there: its key, and the source if it is found.
   struct ListedSource {
     std::string key, name;
@@ -840,7 +806,7 @@ private:
   // A pending scroll is over: done, or waited for long enough (a list that
   // never grows that far is scrolled as it is). Hidden waits for good.
   static bool ScrollSettled(Scrolled result, int& waited);
-  int scroll_entries_waited_ = 0, scroll_sheet_waited_ = 0, scroll_menu_waited_ = 0;
+  int scroll_entries_waited_ = 0, scroll_picker_waited_ = 0, scroll_menu_waited_ = 0;
   bool ScrollRows();
   // A notification in the corner; 'icon' is a glyph ("⭐", "⚠", ...).
   void ShowToast(const std::string& text, const char* icon = nullptr);
@@ -1014,6 +980,7 @@ private:
   Rml::String bind_filter_text_;   // the current level's filter, for the head
   bool filter_focus_pending_ = false; // focus the field once the bar shows
   ui::SignInDialog sign_in_;
+  ui::FolderPicker folder_picker_;
   ui::TextDialog text_;          // search, names, text settings
 
   bool bind_menu_open_ = false;
@@ -1256,7 +1223,6 @@ private:
   bool bind_seekbar_visible_ = false; // the top bar
   double seekbar_deadline_ = 0.0;
   bool scroll_entries_pending_ = false;
-  bool scroll_sheet_pending_ = false; // the folder picker's selection into view
   bool scroll_menu_pending_ = false;
   bool scroll_settings_pending_ = false;
   bool scroll_rows_pending_ = false;    // Home's rows, onto the focus

@@ -507,7 +507,7 @@
 			</div>
 		</div>
 
-		<!-- The folder picker: where something goes in Favorites (src/app_sheet.cpp). -->
+		<!-- The folder picker: where something goes in Favorites (src/ui/folder_picker.h). -->
 		<div id="sheet-scrim" data-if="sheet_open"/>
 		<div id="sheet" data-if="sheet_open">
 			<div class="sheet-title">{{sheet_title}}</div>
