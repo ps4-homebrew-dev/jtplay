@@ -22,6 +22,9 @@ plugins, in the spirit of Kodi.
   - *Art gallery*: the Art Institute of Chicago, as a slideshow
   - *SVT Play*, *TV4 Play* (needs a sign-in token, no DRM content),
     *Pluto TV*, *Riksdagen*
+  - *YouTube*: search, channels and playlists, no account. The most
+    fragile of them: YouTube changes what its apps must do every few
+    months, and then playback stops until the plugin catches up
 
 ## Getting started
 
