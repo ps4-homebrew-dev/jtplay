@@ -35,6 +35,7 @@
 #include "player.h"
 #include "upnp/ssdp.h"
 #include "util/worker.h"
+#include "ui/sign_in_dialog.h"
 #include "visualizer.h"
 
 namespace browse {
@@ -628,20 +629,6 @@ private:
   // What has been typed, trimmed; "" if nothing.
   std::string SearchText() const;
   void HandleKeySearch(Rml::Event& event, int key);
-
-  // The sign-in dialog (app_login.cpp): a user name and a password together,
-  // with OK and Cancel. 'why' is said above the fields ("" for nothing);
-  // 'user' fills the first. 'done' gets what was typed, on OK only.
-  void OpenSignIn(const std::string& title, const std::string& why, const std::string& user,
-                  std::function<void(const std::string&, const std::string&)> done);
-  void CloseSignIn();
-  void HandleKeyLogin(Rml::Event& event, int key);
-  void UpdateSignInFocus(); // per frame: the field to type into, once shown
-  std::string LoginField(int row) const;
-  void LoginEdit(int row);
-  void LoginStopEditing();
-  void LoginMoveTo(int row);
-  void LoginSubmit();
   void RequestSearch(const std::string& query);
   // Index in path_ of the folder a search starts from: the current level, or
   // the one below it when the current level is itself a list of results.
@@ -1035,16 +1022,7 @@ private:
   bool bind_search_open_ = false;  // the search dialog is up
   Rml::String bind_search_title_;  // "Search in Podcasts"
   bool search_focus_pending_ = false; // focus the field once the dialog shows
-  // The sign-in dialog: its row (user name, password, buttons), its button
-  // (Cancel, OK), and whether a field is being typed into.
-  bool bind_login_open_ = false;
-  Rml::String bind_login_title_;
-  Rml::String bind_login_why_;
-  int bind_login_row_ = 0;
-  int bind_login_button_ = 1;
-  bool login_editing_ = false;
-  bool login_focus_pending_ = false;
-  std::function<void(const std::string&, const std::string&)> login_done_;
+  ui::SignInDialog sign_in_;
 
   bool bind_menu_open_ = false;
   bool bind_menu_dialog_ = false;  // centered dialog rather than side blade

@@ -53,6 +53,7 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
   }
 
   document_->Show();
+  sign_in_.Attach(document_);
   document_->AddEventListener(Rml::EventId::Keydown, this, true);
   // Releases too: a short press of back and a held one do different things.
   document_->AddEventListener(Rml::EventId::Keyup, this, true);
@@ -608,11 +609,7 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
   ctor.Bind("filter_text", &bind_filter_text_);
   ctor.Bind("search_open", &bind_search_open_);
   ctor.Bind("search_title", &bind_search_title_);
-  ctor.Bind("login_open", &bind_login_open_);
-  ctor.Bind("login_title", &bind_login_title_);
-  ctor.Bind("login_why", &bind_login_why_);
-  ctor.Bind("login_row", &bind_login_row_);
-  ctor.Bind("login_button", &bind_login_button_);
+  sign_in_.Bind(ctor);
 
   ctor.Bind("menu_open", &bind_menu_open_);
   ctor.Bind("menu_dialog", &bind_menu_dialog_);
@@ -847,7 +844,7 @@ void App::Update() {
     else if (dialog && input && dialog->IsVisible() && input->Focus())
       search_focus_pending_ = false;
   }
-  UpdateSignInFocus();
+  sign_in_.Update();
   if (filter_focus_pending_) {
     Rml::Element* bar = document_->GetElementById("filter-bar");
     Rml::Element* input = document_->GetElementById("filter-input");
@@ -1016,7 +1013,7 @@ void App::ProcessEvent(Rml::Event& event) {
   // keys (see gamepad.h): there L1 / R1 are previous / next, and channel up
   // / down (PageUp / PageDown) next / previous.
   const bool own_shoulders = !bind_filter_open_ && !bind_search_open_ && !bind_menu_open_ &&
-                             !bind_sheet_open_ && !bind_login_open_ &&
+                             !bind_sheet_open_ && !sign_in_.IsOpen() &&
                              (bind_photo_ || FullscreenPlayback());
   if (!own_shoulders) {
     if (key == gamepad::kKeyShoulderLeft)
@@ -1053,7 +1050,7 @@ void App::ProcessEvent(Rml::Event& event) {
   if ((key == Rml::Input::KI_F || key == Rml::Input::KI_S) &&
       (event.GetParameter<int>("ctrl_key", 0) != 0) &&
       view_ == View::Browse && !bind_filter_open_ && !bind_search_open_ &&
-      !bind_menu_open_ && !bind_sheet_open_ && !bind_login_open_ && !bind_photo_ &&
+      !bind_menu_open_ && !bind_sheet_open_ && !sign_in_.IsOpen() && !bind_photo_ &&
       !FullscreenPlayback()) {
     if (key == Rml::Input::KI_F)
       OpenFilter();
@@ -1065,8 +1062,9 @@ void App::ProcessEvent(Rml::Event& event) {
 
   // The text fields come first: they have to see the typing. The sign-in
   // dialog is over everything else.
-  if (bind_login_open_) {
-    HandleKeyLogin(event, key);
+  if (sign_in_.IsOpen()) {
+    if (!sign_in_.HandleKey(event, key))
+      HandleTransportKey(key); // a remote's pause and stop reach what plays
     return;
   }
   if (bind_filter_open_) {

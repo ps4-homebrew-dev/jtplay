@@ -322,7 +322,7 @@ void App::RequestBrowse(const std::string& id, const std::string& name,
         RebuildEntryRows();
         RebuildCrumb();
         RebuildDetail();
-        if (sign_in && !bind_login_open_)
+        if (sign_in && !sign_in_.IsOpen())
           PromptSmbSignIn(current_source_, [this] { RefreshContainer(); });
         return;
       }

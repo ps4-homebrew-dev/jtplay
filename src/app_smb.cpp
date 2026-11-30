@@ -2,7 +2,7 @@
 //
 // Signing in to SMB servers. A share is read as a guest until its server is
 // given a user name and password: asked for (in the sign-in dialog,
-// app_login.cpp) as soon as a folder fails for want of one, and again on
+// ui/sign_in_dialog.h) as soon as a folder fails for want of one, and again on
 // select there after Cancel. Kept by the server's host name in the settings
 // file.
 #include "app.h"
@@ -62,7 +62,9 @@ void App::PromptSmbSignIn(const browse::SourcePtr& source, std::function<void()>
   const std::string why = level && source == current_source_ &&
                               level->error == smb::kSignInRefused
                             ? level->error : std::string();
-  OpenSignIn("Sign in to " + smb->Name(), why, user,
+  if (bind_menu_open_)
+    CloseMenu();
+  sign_in_.Open("Sign in to " + smb->Name(), why, user,
     [this, host, then](const std::string& user, const std::string& password) {
       SetSmbSignIn(host, user, password);
       if (then)
