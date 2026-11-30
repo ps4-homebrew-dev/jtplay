@@ -687,9 +687,9 @@ private:
   std::shared_ptr<browse::JsPlugin> PluginOf(const std::string& source_key) const;
   void AddPluginSettingsEntry(const std::string& source_key);
   // SMB servers' sign-ins (app_browse.cpp): the server of 'source' (null
-  // or not an SMB server: nothing), asked for a user name and password,
-  // or forgotten; 'then' runs once one is given.
-  void AddSmbSignInEntry(const browse::SourcePtr& source);
+  // or not an SMB server: nothing) asked for a user name and password;
+  // 'then' runs once one is given.
+  bool SmbSignInError(const std::string& error) const; // one signing in may mend
   bool SmbSignInWanted(); // the folder on screen failed for want of one
   void PromptSmbSignIn(const browse::SourcePtr& source, std::function<void()> then);
   void SetSmbSignIn(const std::string& host, const std::string& user,

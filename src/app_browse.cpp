@@ -302,8 +302,12 @@ void App::RequestBrowse(const std::string& id, const std::string& name,
       };
       if (!error.empty()) {
         resume_anyway();
-        // A refresh that failed leaves the listing there was, and says so.
-        if (replace && !path_.empty() && path_.back().error.empty()) {
+        // Turned away for want of a sign-in: asked for at once, over the
+        // folder that failed (Cancel leaves it there; select asks again).
+        const bool sign_in = SmbSignInError(error);
+        // A refresh that failed leaves the listing there was, and says so
+        // (unless a sign-in is what it wants: then it is gone).
+        if (replace && !path_.empty() && path_.back().error.empty() && !sign_in) {
           ShowToast(error, icon::kWarning);
           return;
         }
@@ -321,6 +325,8 @@ void App::RequestBrowse(const std::string& id, const std::string& name,
         RebuildEntryRows();
         RebuildCrumb();
         RebuildDetail();
+        if (sign_in && !bind_login_open_)
+          PromptSmbSignIn(current_source_, [this] { RefreshContainer(); });
         return;
       }
 
@@ -1403,7 +1409,6 @@ void App::OpenMenu() {
             ToggleSourceFavorite(s);
             RebuildEntryRows();
           }});
-        AddSmbSignInEntry(source.source);
       } else {
         AddMenuItem({"Forget this source", nullptr, [this, key = source.key](int) {
           library_.ForgetSource(key);
@@ -1481,10 +1486,6 @@ void App::OpenMenu() {
       [this] { return std::string(sort_desc_ ? "Descending" : "Ascending"); },
       [this](int) { SetSort(sort_mode_, !sort_desc_); }});
     view_row();
-
-    // An SMB server's sign-in, inside it.
-    if (!listed && !path_.empty() && !InFavoritesTree())
-      AddSmbSignInEntry(current_source_);
 
     // The plugin this is from: of the source, or in Favorites and Continue
     // watching, of the item in focus.
@@ -2449,9 +2450,9 @@ void App::RequestSearch(const std::string& query) {
 // ---------------------------------------------------------------------------
 //
 // An SMB share is read as a guest until its server is given a user name and
-// password: asked for when a folder fails for want of one (select on it),
-// or from the options menu inside the server or on it in the list of
-// sources. Kept by the server's host name in the settings file.
+// password: asked for as soon as a folder fails for want of one, and again
+// on select there after Cancel. Kept by the server's host name in the
+// settings file.
 
 namespace {
 
@@ -2463,13 +2464,18 @@ const browse::SmbSource* AsSmb(const browse::SourcePtr& source) {
 
 } // namespace
 
-bool App::SmbSignInWanted() {
+bool App::SmbSignInError(const std::string& error) const {
 #ifdef JTPLAY_SMB
-  const BrowseLevel* level = CurrentLevel();
-  return level && AsSmb(current_source_) && smb::IsSignInError(level->error);
+  return AsSmb(current_source_) && smb::IsSignInError(error);
 #else
+  (void)error;
   return false;
 #endif
+}
+
+bool App::SmbSignInWanted() {
+  const BrowseLevel* level = CurrentLevel();
+  return level && SmbSignInError(level->error);
 }
 
 void App::SetSmbSignIn(const std::string& host, const std::string& user,
@@ -2506,33 +2512,5 @@ void App::PromptSmbSignIn(const browse::SourcePtr& source, std::function<void()>
 #else
   (void)source;
   (void)then;
-#endif
-}
-
-void App::AddSmbSignInEntry(const browse::SourcePtr& source) {
-#ifdef JTPLAY_SMB
-  const browse::SmbSource* smb = AsSmb(source);
-  if (!smb)
-    return;
-  const std::string host = smb->Host();
-  const auto known = smb_sign_ins_.find(host);
-  MenuSection("Server");
-  if (known == smb_sign_ins_.end()) {
-    AddMenuItem({"Sign in\u2026", nullptr, [this, source](int) {
-      PromptSmbSignIn(source, [this] { RefreshContainer(); });
-    }});
-    return;
-  }
-  const std::string user = known->second.first;
-  AddMenuItem({"Signed in as " + user + "\u2026", nullptr, [this, source](int) {
-    PromptSmbSignIn(source, [this] { RefreshContainer(); });
-  }});
-  AddMenuItem({"Sign out", nullptr, [this, host](int) {
-    SetSmbSignIn(host, std::string(), std::string());
-    ShowToast("Signed out; reading as a guest", icon::kServer);
-    RefreshContainer();
-  }});
-#else
-  (void)source;
 #endif
 }
