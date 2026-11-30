@@ -2490,18 +2490,18 @@ void App::PromptSmbSignIn(const browse::SourcePtr& source, std::function<void()>
   if (!smb)
     return;
   const std::string host = smb->Host();
-  const std::string name = smb->Name();
   const auto known = smb_sign_ins_.find(host);
   const std::string user = known == smb_sign_ins_.end() ? std::string() : known->second.first;
-  OpenTextEntry("User name for " + name, user, kSmbSignInMaxLength, false,
-    [this, host, then](const std::string& user) {
-      OpenTextEntry("Password for " + user, std::string(), kSmbSignInMaxLength, true,
-        [this, host, user, then](const std::string& password) {
-          SetSmbSignIn(host, user, password);
-          ShowToast("Signed in as " + user, icon::kServer);
-          if (then)
-            then();
-        });
+  // Asked for again after a refusal: why, above the fields.
+  const BrowseLevel* level = CurrentLevel();
+  const std::string why = level && source == current_source_ &&
+                              level->error == smb::kSignInRefused
+                            ? level->error : std::string();
+  OpenSignIn("Sign in to " + smb->Name(), why, user,
+    [this, host, then](const std::string& user, const std::string& password) {
+      SetSmbSignIn(host, user, password);
+      if (then)
+        then();
     });
 #else
   (void)source;
@@ -2524,7 +2524,7 @@ void App::AddSmbSignInEntry(const browse::SourcePtr& source) {
     return;
   }
   const std::string user = known->second.first;
-  AddMenuItem({"Signed in as", [user] { return user; }, [this, source](int) {
+  AddMenuItem({"Signed in as " + user + "\u2026", nullptr, [this, source](int) {
     PromptSmbSignIn(source, [this] { RefreshContainer(); });
   }});
   AddMenuItem({"Sign out", nullptr, [this, host](int) {

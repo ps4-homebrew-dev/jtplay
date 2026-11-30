@@ -452,3 +452,94 @@
 	color: #06231d;
 	font-weight: bold;
 }
+
+/* ------------------------------------------------------------------ */
+/* The sign-in dialog (src/app_login.cpp)                             */
+/* ------------------------------------------------------------------ */
+
+/* As #search, with two fields and the folder picker's buttons. The field
+ * in focus has the accent border; the one being typed into, the caret. */
+#login-scrim {
+	z-index: 13; /* over everything that can ask for a sign-in */
+	position: absolute;
+	left: 0px;
+	top: 0px;
+	right: 0px;
+	bottom: 0px;
+	background-color: #05080fb8;
+}
+
+#login {
+	z-index: 14;
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 900px;
+	margin-left: -450px;
+	margin-top: -280px;
+	box-sizing: border-box;
+	padding: 44px 48px 40px 48px;
+	border: 1px #ffffff1f;
+	border-radius: 24px;
+	background-color: #10172acc;
+	backdrop-filter: blur(28px);
+	box-shadow: #000000a0 0px 24px 70px 0px;
+	animation: 0.2s cubic-out dialog-in;
+}
+
+#login .menu-title {
+	margin: 0px 0px 24px 0px;
+	font-size: 34px;
+	text-align: center;
+}
+
+.login-why {
+	margin: 0px 0px 24px 0px;
+	font-size: 24px;
+	text-align: center;
+	color: #f0b94a;
+}
+
+.login-field {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	margin-bottom: 18px;
+}
+
+.login-label {
+	flex: none;
+	width: 190px;
+	font-size: 26px;
+	color: #8d97ad;
+}
+.login-field.selected .login-label {
+	color: #ffffff;
+}
+
+.login-field input {
+	flex: 1;
+	box-sizing: border-box;
+	height: 72px;
+	padding: 16px 24px 0px 24px;
+	font-size: 30px;
+	color: #ffffff;
+	background-color: #0b1020;
+	border: 2px #34405a;
+	border-radius: 12px;
+	overflow: hidden;
+	caret-color: #4dd6b8;
+}
+.login-field.selected input {
+	border-color: #4dd6b8;
+}
+.login-field input::selection {
+	color: #06231d;
+	background-color: #4dd6b8;
+}
+
+.login-hint {
+	margin: 4px 0px 0px 190px;
+	font-size: 22px;
+	color: #6b7590;
+}

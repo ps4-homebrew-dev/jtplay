@@ -539,6 +539,27 @@
 			<input id="search-input" type="text" maxlength="100"/>
 		</div>
 
+		<!-- The sign-in dialog (src/app_login.cpp): a user name and a password. -->
+		<div id="login-scrim" data-if="login_open"/>
+		<div id="login" data-if="login_open">
+			<div class="menu-title">{{login_title}}</div>
+			<div class="login-why" data-if="login_why != ''">{{login_why}}</div>
+			<div class="login-field" data-class-selected="login_row == 0">
+				<span class="login-label">User name</span>
+				<input id="login-user" type="text" maxlength="256"/>
+			</div>
+			<div class="login-field" data-class-selected="login_row == 1">
+				<span class="login-label">Password</span>
+				<input id="login-password" type="password" maxlength="256"/>
+			</div>
+			<div class="login-hint">A user of a domain: DOMAIN\user</div>
+			<div class="sheet-buttons">
+				<span class="spacer"/>
+				<span class="sheet-button" data-class-selected="login_row == 2 && login_button == 0">Cancel</span>
+				<span class="sheet-button ok" data-class-selected="login_row == 2 && login_button == 1">OK</span>
+			</div>
+		</div>
+
 		<!-- Back held in full screen: how near it is to stopping. -->
 		<div id="hold-stop" data-if="back_hold != ''">
 			<span class="hold-stop-icon">&#xE087;</span>

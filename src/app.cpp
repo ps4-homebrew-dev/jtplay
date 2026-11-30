@@ -608,6 +608,11 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
   ctor.Bind("filter_text", &bind_filter_text_);
   ctor.Bind("search_open", &bind_search_open_);
   ctor.Bind("search_title", &bind_search_title_);
+  ctor.Bind("login_open", &bind_login_open_);
+  ctor.Bind("login_title", &bind_login_title_);
+  ctor.Bind("login_why", &bind_login_why_);
+  ctor.Bind("login_row", &bind_login_row_);
+  ctor.Bind("login_button", &bind_login_button_);
 
   ctor.Bind("menu_open", &bind_menu_open_);
   ctor.Bind("menu_dialog", &bind_menu_dialog_);
@@ -842,6 +847,7 @@ void App::Update() {
     else if (dialog && input && dialog->IsVisible() && input->Focus())
       search_focus_pending_ = false;
   }
+  UpdateSignInFocus();
   if (filter_focus_pending_) {
     Rml::Element* bar = document_->GetElementById("filter-bar");
     Rml::Element* input = document_->GetElementById("filter-input");
@@ -1010,7 +1016,7 @@ void App::ProcessEvent(Rml::Event& event) {
   // keys (see gamepad.h): there L1 / R1 are previous / next, and channel up
   // / down (PageUp / PageDown) next / previous.
   const bool own_shoulders = !bind_filter_open_ && !bind_search_open_ && !bind_menu_open_ &&
-                             !bind_sheet_open_ &&
+                             !bind_sheet_open_ && !bind_login_open_ &&
                              (bind_photo_ || FullscreenPlayback());
   if (!own_shoulders) {
     if (key == gamepad::kKeyShoulderLeft)
@@ -1047,7 +1053,8 @@ void App::ProcessEvent(Rml::Event& event) {
   if ((key == Rml::Input::KI_F || key == Rml::Input::KI_S) &&
       (event.GetParameter<int>("ctrl_key", 0) != 0) &&
       view_ == View::Browse && !bind_filter_open_ && !bind_search_open_ &&
-      !bind_menu_open_ && !bind_sheet_open_ && !bind_photo_ && !FullscreenPlayback()) {
+      !bind_menu_open_ && !bind_sheet_open_ && !bind_login_open_ && !bind_photo_ &&
+      !FullscreenPlayback()) {
     if (key == Rml::Input::KI_F)
       OpenFilter();
     else
@@ -1056,7 +1063,12 @@ void App::ProcessEvent(Rml::Event& event) {
     return;
   }
 
-  // The text fields come first: they have to see the typing.
+  // The text fields come first: they have to see the typing. The sign-in
+  // dialog is over everything else.
+  if (bind_login_open_) {
+    HandleKeyLogin(event, key);
+    return;
+  }
   if (bind_filter_open_) {
     HandleKeyFilter(event, key);
     return;

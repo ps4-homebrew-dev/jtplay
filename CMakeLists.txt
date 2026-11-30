@@ -48,6 +48,7 @@ add_executable(jtplay
     src/app_browse.cpp
     src/app_home.cpp
     src/app_library.cpp
+    src/app_login.cpp
     src/app_photo.cpp
     src/app_sheet.cpp
     src/app_watch.cpp

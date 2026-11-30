@@ -477,10 +477,16 @@ Things to know:
 
 - Shares are read as a guest until the server is given a user name and
   password. A share (or a server's list of shares) that turns guests away
-  says so, and select there asks for them, then tries again. The options
-  menu, inside a server or on it in the Sources list, has *Sign in...*,
-  or once signed in *Signed in as* (to change it) and *Sign out*. A user of
-  a domain is typed `DOMAIN\user`.
+  says so, and select there opens the sign-in dialog: the user name and
+  the password together, with OK and Cancel. Select on a field types into
+  it (on a console, with the system keyboard); finishing the user name
+  goes on to the password, and finishing the password signs in. Up and
+  down go between the fields and the buttons; back cancels. A sign-in that
+  is not accepted says so, and select asks again, with the name kept. The
+  options menu, inside a server or on it in the Sources list, has *Sign
+  in...*, or once signed in *Signed in as ...* (to change it) and *Sign
+  out*. A user of a domain is typed `DOMAIN\user`; an account without a
+  password signs in with the field left empty.
 - A sign-in is for the whole server, and kept in `settings.ini` (as
   `smb.<host>.user` and `smb.<host>.password`), the password as typed: as
   private as that file is. Use an account that can only read.

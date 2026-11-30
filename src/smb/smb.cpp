@@ -7,11 +7,14 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <vector>
 
 #include <microdns/microdns.h>
 #include <mpv/client.h>
@@ -48,6 +51,10 @@ std::string ForServer(const std::string& path) {
   return path.substr(at);
 }
 
+// smb2_set_authentication()'s value for NTLM: SMB2_SEC_NTLMSSP, which 6.2
+// has only in a header it does not install (libsmb2-private.h).
+constexpr int kSecNtlmssp = 1;
+
 // A new context, set up the same way for every use.
 smb2_context* NewContext() {
   smb2_context* ctx = smb2_init_context();
@@ -55,6 +62,11 @@ smb2_context* NewContext() {
     return nullptr;
   smb2_set_timeout(ctx, kTimeoutSeconds);
   smb2_set_security_mode(ctx, SMB2_NEGOTIATE_SIGNING_ENABLED);
+  // NTLM, always. Left to itself, a libsmb2 built with Kerberos (as
+  // distributions build it) tries that first, and a guest, or a user of
+  // a NAS that is in no realm, never gets past it ("gss_import_name: An
+  // invalid name was supplied").
+  smb2_set_authentication(ctx, kSecNtlmssp);
   return ctx;
 }
 
@@ -85,8 +97,22 @@ bool CredentialsFor(const std::string& server, Credentials& out) {
   return true;
 }
 
-bool Refused(smb2_context* ctx) {
-  switch ((uint32_t)smb2_get_nterror(ctx)) {
+// The NT status of the last failure, out of its message ("Session setup
+// failed with (0xc000006d) STATUS_LOGON_FAILURE"); 0 when it has none.
+// Not smb2_get_nterror(): libsmb2 6.2 leaves it out of the symbols a shared
+// libsmb2 exports (lib/libsmb2.syms), so it links only against a static
+// one, as on the console, and not against a distribution's.
+uint32_t NtStatusOf(smb2_context* ctx) {
+  const char* message = smb2_get_error(ctx);
+  const char* at = message ? std::strstr(message, "(0x") : nullptr;
+  return at ? (uint32_t)std::strtoul(at + 3, nullptr, 16) : 0;
+}
+
+// Whether the server turned the sign-in down (as opposed to not answering,
+// or failing otherwise): by the status in the message, or failing that its
+// name there, or the errno libsmb2 made of it ('rc').
+bool Refused(smb2_context* ctx, int rc) {
+  switch (NtStatusOf(ctx)) {
   case SMB2_STATUS_ACCESS_DENIED:
   case SMB2_STATUS_LOGON_FAILURE:
   case SMB2_STATUS_ACCOUNT_DISABLED:
@@ -95,8 +121,15 @@ bool Refused(smb2_context* ctx) {
   case SMB2_STATUS_WRONG_PASSWORD:
     return true;
   default:
-    return false;
+    break;
   }
+  const char* message = smb2_get_error(ctx);
+  for (const char* name : {"STATUS_ACCESS_DENIED", "STATUS_LOGON_FAILURE",
+                           "STATUS_ACCOUNT_DISABLED", "STATUS_ACCOUNT_RESTRICTION",
+                           "STATUS_PASSWORD_EXPIRED", "STATUS_WRONG_PASSWORD"})
+    if (message && std::strstr(message, name))
+      return true;
+  return rc == -EACCES;
 }
 
 // Signs in to 'share' with the credentials set for 'server', or else as a
@@ -115,8 +148,16 @@ smb2_context* SignIn(const std::string& server, const std::string& share, std::s
     if (it != g_guest_form.end())
       first = it->second;
   }
-  bool refused = false;
-  for (int attempt = 0; attempt < (signed_in ? 1 : 2); attempt++) {
+  // The forms to try, in order: the one sign-in, or the two guest ones
+  // (the one that worked last time first). A form that fails for another
+  // reason than being turned down (a connection dropped, a server slow to
+  // answer the first time) is tried once more: a failure of that kind must
+  // not look like a share that wants a password, nor hide one that does.
+  std::vector<int> forms = signed_in ? std::vector<int>{0}
+                                     : std::vector<int>{first, 1 - first};
+  std::map<int, bool> turned_down_as; // form -> how its last try ended
+  std::string refusal_error, other_error;
+  for (size_t attempt = 0; attempt < forms.size(); attempt++) {
     if (net::Cancelled()) {
       error = net::kCancelledError;
       return nullptr;
@@ -126,7 +167,7 @@ smb2_context* SignIn(const std::string& server, const std::string& share, std::s
       error = "cannot create an SMB context";
       return nullptr;
     }
-    const int form = (first + attempt) % 2;
+    const int form = forms[attempt];
     std::string user;
     if (signed_in) {
       // "DOMAIN\user": the domain apart, as NTLM wants it.
@@ -142,19 +183,39 @@ smb2_context* SignIn(const std::string& server, const std::string& share, std::s
       smb2_set_user(ctx, "");
       smb2_set_password(ctx, form == 0 ? "" : nullptr);
     }
-    if (smb2_connect_share(ctx, server.c_str(), share.c_str(), user.c_str()) == 0) {
+    const int rc = smb2_connect_share(ctx, server.c_str(), share.c_str(), user.c_str());
+    if (rc == 0) {
       if (!signed_in) {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_guest_form[server] = form;
       }
       return ctx;
     }
-    refused = refused || Refused(ctx);
-    error = ErrorOf(ctx, "cannot connect to " + server + "/" + share);
+    const bool turned_down = Refused(ctx, rc);
+    turned_down_as[form] = turned_down;
+    (turned_down ? refusal_error : other_error) =
+      ErrorOf(ctx, "cannot connect to " + server + "/" + share);
+    const bool retried = std::count(forms.begin(), forms.begin() + attempt, form) > 0;
+    if (!turned_down && !retried)
+      forms.insert(forms.begin() + attempt + 1, form);
+    // Each attempt in the log: what a server takes and what it does not
+    // differs from one to the next.
+    std::fprintf(stderr, "smb: %s/%s as %s: %s (status 0x%08x, rc %d%s)\n", server.c_str(),
+                 share.c_str(),
+                 signed_in ? ("'" + credentials.user + "'").c_str()
+                           : (form == 0 ? "guest" : "anonymous"),
+                 smb2_get_error(ctx), NtStatusOf(ctx), rc, turned_down ? ", refused" : "");
     smb2_destroy_context(ctx);
   }
+  // Turned down every way it was tried: signing in may help. Otherwise
+  // what went wrong, as it is.
+  bool refused = !turned_down_as.empty();
+  for (const auto& tried : turned_down_as)
+    refused = refused && tried.second;
   if (refused)
     error = signed_in ? kSignInRefused : kNeedsSignIn;
+  else
+    error = other_error.empty() ? refusal_error : other_error;
   return nullptr;
 }
 
