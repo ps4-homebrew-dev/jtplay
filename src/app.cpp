@@ -54,6 +54,7 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
 
   document_->Show();
   sign_in_.Attach(document_);
+  text_.Attach(document_);
   document_->AddEventListener(Rml::EventId::Keydown, this, true);
   // Releases too: a short press of back and a held one do different things.
   document_->AddEventListener(Rml::EventId::Keyup, this, true);
@@ -607,8 +608,7 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
 
   ctor.Bind("filter_open", &bind_filter_open_);
   ctor.Bind("filter_text", &bind_filter_text_);
-  ctor.Bind("search_open", &bind_search_open_);
-  ctor.Bind("search_title", &bind_search_title_);
+  text_.Bind(ctor);
   sign_in_.Bind(ctor);
 
   ctor.Bind("menu_open", &bind_menu_open_);
@@ -836,14 +836,7 @@ void App::Update() {
   // Focusing a text field is what brings up the system keyboard. It waits
   // until the field is on screen: a data-if only hides its element
   // (display: none), and shows it in the context update after the change.
-  if (search_focus_pending_) {
-    Rml::Element* dialog = document_->GetElementById("search");
-    Rml::Element* input = document_->GetElementById("search-input");
-    if (!bind_search_open_)
-      search_focus_pending_ = false;
-    else if (dialog && input && dialog->IsVisible() && input->Focus())
-      search_focus_pending_ = false;
-  }
+  text_.Update();
   sign_in_.Update();
   if (filter_focus_pending_) {
     Rml::Element* bar = document_->GetElementById("filter-bar");
@@ -1012,7 +1005,7 @@ void App::ProcessEvent(Rml::Event& event) {
   // playback and the photo viewer, which tell them from a remote's channel
   // keys (see gamepad.h): there L1 / R1 are previous / next, and channel up
   // / down (PageUp / PageDown) next / previous.
-  const bool own_shoulders = !bind_filter_open_ && !bind_search_open_ && !bind_menu_open_ &&
+  const bool own_shoulders = !bind_filter_open_ && !text_.IsOpen() && !bind_menu_open_ &&
                              !bind_sheet_open_ && !sign_in_.IsOpen() &&
                              (bind_photo_ || FullscreenPlayback());
   if (!own_shoulders) {
@@ -1049,7 +1042,7 @@ void App::ProcessEvent(Rml::Event& event) {
   // buttons of the controller; there the options menu has both.
   if ((key == Rml::Input::KI_F || key == Rml::Input::KI_S) &&
       (event.GetParameter<int>("ctrl_key", 0) != 0) &&
-      view_ == View::Browse && !bind_filter_open_ && !bind_search_open_ &&
+      view_ == View::Browse && !bind_filter_open_ && !text_.IsOpen() &&
       !bind_menu_open_ && !bind_sheet_open_ && !sign_in_.IsOpen() && !bind_photo_ &&
       !FullscreenPlayback()) {
     if (key == Rml::Input::KI_F)
@@ -1071,8 +1064,9 @@ void App::ProcessEvent(Rml::Event& event) {
     HandleKeyFilter(event, key);
     return;
   }
-  if (bind_search_open_) {
-    HandleKeySearch(event, key);
+  if (text_.IsOpen()) {
+    if (!text_.HandleKey(event, key) && HandleTransportKey(key))
+      event.StopPropagation(); // a remote's pause and stop reach what plays
     return;
   }
   if (bind_sheet_open_) {

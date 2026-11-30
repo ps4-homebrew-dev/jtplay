@@ -12,6 +12,7 @@
 
 #include "app.h"
 #include "app_internal.h"
+#include "ui/text.h"
 #include "gamepad.h"
 #include "browse/js_source.h"
 #include "browse/natural_sort.h"
@@ -1873,7 +1874,7 @@ void App::HandleKeyMenu(Rml::Event& event, int key) {
       action(0);
       // A choice made in a menu that was opened from another: back to
       // that one, unless the choice opened something itself.
-      if (parent && !bind_menu_open_ && !bind_search_open_)
+      if (parent && !bind_menu_open_ && !text_.IsOpen())
         parent();
     }
     break;
@@ -2130,17 +2131,6 @@ namespace {
 
 // What was typed into a field: without the newline a Return also arrives as
 // (see RmlUi_Platform_SDL.cpp), and without spaces at either end.
-std::string CleanFieldText(const std::string& raw) {
-  std::string text;
-  for (char c : raw) {
-    if (c != '\n' && c != '\r')
-      text += c;
-  }
-  const size_t first = text.find_first_not_of(" \t");
-  if (first == std::string::npos)
-    return {};
-  return text.substr(first, text.find_last_not_of(" \t") - first + 1);
-}
 
 } // namespace
 
@@ -2191,7 +2181,7 @@ std::string App::FilterFieldText() const {
   if (!element)
     return {};
   // The field is an <input>, which is a form control.
-  return CleanFieldText(static_cast<Rml::ElementFormControl*>(element)->GetValue());
+  return ui::Trimmed(static_cast<Rml::ElementFormControl*>(element)->GetValue());
 }
 
 void App::HandleKeyFilter(Rml::Event& event, int key) {
@@ -2276,96 +2266,18 @@ void App::OpenSearch() {
   std::string fav_folder;
   const bool favorites = current_source_ == favorites_source_ &&
     (from.id.empty() || library::FavoriteFolderFromEntryId(from.id, fav_folder));
-  Set("search_title", bind_search_title_,
-      everything ? std::string("Search all sources")
-      : favorites ? "Search " + from.name
-      : library  ? std::string("Search") : "Search " + current_source_->Name());
-  // The field is only hidden between searches (data-if), so it still holds
-  // the last query.
-  if (Rml::Element* input = document_->GetElementById("search-input"))
-    static_cast<Rml::ElementFormControl*>(input)->SetValue("");
-  search_focus_pending_ = true;
-  Set("search_open", bind_search_open_, true);
+  const std::string title = everything ? std::string("Search all sources")
+                            : favorites ? "Search " + from.name
+                            : library   ? std::string("Search")
+                                        : "Search " + current_source_->Name();
+  text_.Open(title, std::string(), kSearchMaxLength, false,
+             [this](const std::string& query) { RequestSearch(query); });
 }
 
 void App::OpenTextEntry(const std::string& title, const std::string& initial,
                         size_t max_length, bool secret,
                         std::function<void(const std::string&)> done) {
-  text_entry_ = std::move(done);
-  Set("search_title", bind_search_title_, Rml::String(title));
-  if (Rml::Element* input = document_->GetElementById("search-input")) {
-    input->SetAttribute("maxlength", std::to_string(max_length));
-    input->SetAttribute("type", secret ? "password" : "text");
-    static_cast<Rml::ElementFormControl*>(input)->SetValue(initial);
-  }
-  search_focus_pending_ = true;
-  Set("search_open", bind_search_open_, true);
-}
-
-void App::CloseSearch() {
-  search_focus_pending_ = false;
-  if (text_entry_) {
-    text_entry_ = nullptr;
-    if (Rml::Element* input = document_->GetElementById("search-input")) {
-      input->SetAttribute("maxlength", std::to_string(kSearchMaxLength));
-      input->SetAttribute("type", "text");
-    }
-  }
-  // Losing the focus is what takes the system keyboard down again.
-  if (Rml::Element* input = document_->GetElementById("search-input"))
-    input->Blur();
-  Set("search_open", bind_search_open_, false);
-}
-
-std::string App::SearchText() const {
-  Rml::Element* element = document_ ? document_->GetElementById("search-input") : nullptr;
-  if (!element)
-    return {};
-  // The field is an <input>, which is a form control.
-  return CleanFieldText(static_cast<Rml::ElementFormControl*>(element)->GetValue());
-}
-
-void App::HandleKeySearch(Rml::Event& event, int key) {
-  switch (key) {
-  case Rml::Input::KI_RETURN:
-  case Rml::Input::KI_NUMPADENTER: {
-    event.StopPropagation();
-    const std::string text = SearchText();
-    if (text.empty()) {
-      // Nothing typed, or the system keyboard was dismissed: ask for it again.
-      if (Rml::Element* input = document_->GetElementById("search-input")) {
-        input->Blur();
-        input->Focus();
-      }
-      return;
-    }
-    if (text_entry_) {
-      const auto done = text_entry_;
-      CloseSearch();
-      done(text);
-      return;
-    }
-    CloseSearch();
-    RequestSearch(text);
-    return;
-  }
-  case Rml::Input::KI_ESCAPE:
-    event.StopPropagation();
-    CloseSearch();
-    return;
-  case Rml::Input::KI_BACK:
-    // Backspace belongs to the field. With nothing in it, back (a
-    // controller's circle button too) closes the dialog.
-    if (SearchText().empty()) {
-      event.StopPropagation();
-      CloseSearch();
-    }
-    return;
-  default:
-    if (HandleTransportKey(key))
-      event.StopPropagation();
-    return; // typing and moving the caret: the field's business
-  }
+  text_.Open(title, initial, max_length, secret, std::move(done));
 }
 
 // Asks the source's backend for 'query' (Source::Search, from the folder on

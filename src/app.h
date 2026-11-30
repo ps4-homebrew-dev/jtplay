@@ -36,6 +36,7 @@
 #include "upnp/ssdp.h"
 #include "util/worker.h"
 #include "ui/sign_in_dialog.h"
+#include "ui/text_dialog.h"
 #include "visualizer.h"
 
 namespace browse {
@@ -384,7 +385,7 @@ private:
   // with the index of the one chosen.
   void OpenChoiceMenu(const std::string& title, const std::vector<std::string>& choices,
                       int current, std::function<void(int)> pick);
-  // Asks for a line of text in the search dialog (on a console, the system
+  // Asks for a line of text in the text dialog (on a console, the system
   // keyboard), from wherever the user is. 'done' gets what was typed;
   // nothing at all when the dialog is closed without typing.
   // With 'secret', what is typed shows as dots.
@@ -622,13 +623,6 @@ private:
   // ('rows').
   void LeaveSourcesTab(const std::string& tab, bool rows);
   void HandleKeySourcesTabs(Rml::Event& event, int key);
-  // The search dialog asking for something else (OpenTextEntry): who gets
-  // the text. Empty while it asks for a search.
-  std::function<void(const std::string&)> text_entry_;
-  void CloseSearch();
-  // What has been typed, trimmed; "" if nothing.
-  std::string SearchText() const;
-  void HandleKeySearch(Rml::Event& event, int key);
   void RequestSearch(const std::string& query);
   // Index in path_ of the folder a search starts from: the current level, or
   // the one below it when the current level is itself a list of results.
@@ -1019,10 +1013,8 @@ private:
   bool bind_filter_open_ = false;  // the filter bar is up
   Rml::String bind_filter_text_;   // the current level's filter, for the head
   bool filter_focus_pending_ = false; // focus the field once the bar shows
-  bool bind_search_open_ = false;  // the search dialog is up
-  Rml::String bind_search_title_;  // "Search in Podcasts"
-  bool search_focus_pending_ = false; // focus the field once the dialog shows
   ui::SignInDialog sign_in_;
+  ui::TextDialog text_;          // search, names, text settings
 
   bool bind_menu_open_ = false;
   bool bind_menu_dialog_ = false;  // centered dialog rather than side blade

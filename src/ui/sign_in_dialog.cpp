@@ -8,6 +8,7 @@
 
 #include "gamepad.h"
 #include "ui/bound.h"
+#include "ui/text.h"
 
 namespace ui {
 
@@ -18,15 +19,6 @@ constexpr int kMaxLength = 256;
 
 const char* FieldId(int row) {
   return row == 0 ? "login-user" : "login-password";
-}
-
-// The text without line breaks (Return may leave one).
-std::string OneLine(const std::string& raw) {
-  std::string out;
-  for (char c : raw)
-    if (c != '\n' && c != '\r')
-      out += c;
-  return out;
 }
 
 } // namespace
@@ -70,13 +62,8 @@ std::string SignInDialog::Field(int row) const {
   Rml::Element* element = document_ ? document_->GetElementById(FieldId(row)) : nullptr;
   if (!element)
     return {};
-  const std::string text = OneLine(static_cast<Rml::ElementFormControl*>(element)->GetValue());
-  if (row == kPassword)
-    return text; // spaces and all
-  const size_t first = text.find_first_not_of(" \t");
-  if (first == std::string::npos)
-    return {};
-  return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+  const std::string raw = static_cast<Rml::ElementFormControl*>(element)->GetValue();
+  return row == kPassword ? OneLine(raw) : Trimmed(raw); // a password keeps its spaces
 }
 
 // The focus goes in on the next Update(): a dialog that has just opened is

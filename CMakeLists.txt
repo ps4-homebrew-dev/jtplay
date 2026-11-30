@@ -52,6 +52,7 @@ add_executable(jtplay
     src/app_sheet.cpp
     src/app_smb.cpp
     src/ui/sign_in_dialog.cpp
+    src/ui/text_dialog.cpp
     src/app_watch.cpp
     src/artcache.cpp
     src/gamepad.cpp
