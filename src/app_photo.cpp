@@ -37,8 +37,8 @@ void App::OpenPhotos(const browse::Listing& photos, int index, bool slideshow) {
 }
 
 void App::OnPhotosClosed(const std::string& id) {
-  if (bind_menu_open_)
-    CloseMenu();
+  if (menu_.IsOpen())
+    menu_.Close();
   // Back in the folder, on the picture that was showing.
   if (view_ != View::Browse || path_.empty())
     return;
@@ -56,43 +56,47 @@ void App::OnPhotosClosed(const std::string& id) {
 }
 
 void App::OpenPhotoMenu() {
-  menu_items_.clear();
-  ClearMenuButtons();
-  menu_section_.clear();
-  menu_parent_ = nullptr;
   const browse::Entry* current = photos_.Current();
-  Set("menu_title", bind_menu_title_,
-      current ? Rml::String(DisplayName(*current)) : Rml::String("Photos"));
-  Set("menu_dialog", bind_menu_dialog_, false);
+  menu_.Start(current ? DisplayName(*current) : "Photos");
 
   // In the order of every menu (see App::OpenMenu): the picture on
-  // screen, it in Favorites, the slideshow it is part of; closing last.
-  MenuSection("Picture");
-  AddMenuItem({"Rotate", nullptr, [this](int) { photos_.Rotate(); }});
+  // screen, it in Favorites, then the slideshow. (Back closes the viewer.)
+  menu_.Add({"Rotate", nullptr, [this](int) { photos_.Rotate(); }});
   if (current) {
     const browse::Entry entry = *current;
     AddFavoriteActions(&entry);
   }
   if (photos_.Count() > 1) {
     using Viewer = ui::PhotoViewer;
-    MenuSection("Slideshow");
-    AddMenuItem({"Slideshow",
+    menu_.Section("Slideshow");
+    menu_.Add({"Slideshow",
       [this] { return std::string(photos_.Playing() ? "Playing" : "Paused"); },
       [this](int) { photos_.SetSlideshow(!photos_.Playing()); }});
-    AddMenuItem({"Seconds per picture",
+    menu_.Add({"Seconds per picture",
       [this] { return std::to_string(photos_.settings().interval) + " s"; },
       [this](int d) { photos_.StepInterval(d); SaveSettings(); }});
-    AddMenuItem({"Transition",
+    menu_.Add({"Transition",
       [this] { return std::string(Viewer::EffectName(photos_.settings().effect)); },
       [this](int d) { photos_.StepEffect(d); SaveSettings(); }});
-    AddMenuItem({"Shuffle",
+    menu_.Add({"Shuffle",
       [this] { return std::string(photos_.settings().shuffle ? "On" : "Off"); },
       [this](int) {
         photos_.settings().shuffle = !photos_.settings().shuffle;
         SaveSettings();
       }});
   }
-  MenuSection("Photos");
-  AddMenuItem({"Close", nullptr, [this](int) { photos_.Close(); }});
-  ShowMenu();
+  menu_.Show();
+}
+
+// With music under the slideshow, a remote's transport keys are the
+// music's (a keyboard's X is its stop key, see HandleKeyBehind).
+void App::HandleKeyPhotos(Rml::Event& event, int key) {
+  if (bind_watching_) {
+    const int k = key == Rml::Input::KI_X ? (int)Rml::Input::KI_MEDIA_STOP : key;
+    if (HandleMediaKey(k) || k == Rml::Input::KI_MEDIA_STOP) {
+      event.StopPropagation();
+      return;
+    }
+  }
+  photos_.HandleKey(event, key, !bind_watching_);
 }

@@ -54,6 +54,7 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
 
   document_->Show();
   sign_in_.Attach(document_);
+  settings_.Attach(document_);
   text_.Attach(document_);
   document_->AddEventListener(Rml::EventId::Keydown, this, true);
   // Releases too: a short press of back and a held one do different things.
@@ -212,155 +213,6 @@ void App::Shutdown() {
 }
 
 // ---------------------------------------------------------------------------
-// Settings
-// ---------------------------------------------------------------------------
-
-// A handful of "key=value" lines; unknown keys and bad values are ignored,
-// so the file never stops the app from starting.
-void App::LoadSettings() {
-  // As the library: an empty or missing file (a power cut) falls back on
-  // the copy from the last start.
-  std::string text;
-  bool restored = false;
-  util::ReadWithBackup(settings_path_, text, [](const std::string&) { return true; }, restored);
-  std::istringstream in(text);
-  std::string line;
-  while (std::getline(in, line)) {
-    const size_t eq = line.find('=');
-    if (eq == std::string::npos)
-      continue;
-    const std::string key = line.substr(0, eq);
-    const std::string value = line.substr(eq + 1);
-    if (key == "sort") {
-      const int mode = std::atoi(value.c_str());
-      if (mode >= 0 && mode < (int)SortMode::Count)
-        sort_mode_ = (SortMode)mode;
-    } else if (key == "sort_desc") {
-      sort_desc_ = value == "1";
-    } else if (key == "view") {
-      default_view_ = view_mode_ = value == "grid" ? ViewMode::Grid : ViewMode::List;
-    } else if (key == "photo_interval") {
-      photos_.settings().interval = std::clamp(std::atoi(value.c_str()), 2, 120);
-    } else if (key == "photo_effect") {
-      const int effect = std::atoi(value.c_str());
-      if (effect >= 0 && effect < (int)ui::PhotoViewer::Effect::Count)
-        photos_.settings().effect = (ui::PhotoViewer::Effect)effect;
-    } else if (key == "photo_shuffle") {
-      photos_.settings().shuffle = value == "1";
-    } else if (key == "repeat") {
-      const int mode = std::atoi(value.c_str());
-      if (mode >= 0 && mode < (int)Repeat::Count)
-        repeat_ = (Repeat)mode;
-    } else if (key == "shuffle") {
-      shuffle_ = value == "1";
-    } else if (key == "autoplay") {
-      autoplay_ = value != "0";
-    } else if (key == "night_mode") {
-      player_->SetNightMode(value == "1");
-    } else if (key == "fit") {
-      const int fit = std::atoi(value.c_str());
-      if (fit >= 0 && fit < (int)Player::Fit::Count)
-        player_->SetFit((Player::Fit)fit);
-    } else if (key == "audio_delay") {
-      player_->SetAudioDelay(std::clamp(std::atof(value.c_str()), -5.0, 5.0));
-    } else if (key == "audio_lang") {
-      audio_lang_ = value;
-    } else if (key == "sub_lang") {
-      sub_lang_ = value;
-    } else if (key == "screensaver") {
-      screensaver_sec_ = std::max(0.0, std::atof(value.c_str()));
-    } else if (key == "mem_overlay") {
-      mem_overlay_ = value == "1";
-    } else if (key == "options_hint") {
-      options_hint_left_ = std::max(0, std::atoi(value.c_str()));
-    } else if (key == "sub_scale") {
-      player_->SetSubtitleScale(std::clamp(std::atof(value.c_str()), 0.5, 2.5));
-    } else if (key.compare(0, 4, "smb.") == 0) {
-      // "smb.<host>.user" and "smb.<host>.password": a server's sign-in
-      // (the host name has dots of its own; the field is after the last).
-      const size_t dot = key.rfind('.');
-      const std::string host = dot > 4 ? key.substr(4, dot - 4) : std::string();
-      const std::string field = key.substr(dot + 1);
-      if (!host.empty() && field == "user")
-        smb_sign_ins_[host].first = value;
-      else if (!host.empty() && field == "password")
-        smb_sign_ins_[host].second = value;
-    } else if (key.compare(0, 7, "plugin.") == 0) {
-      // "plugin.<plugin id>.<setting>": a plugin's own (see BuildSettings).
-      // Kept as found, whether or not that plugin is around this time.
-      plugin_settings_->SetNamed(key.substr(7), value);
-    }
-  }
-#ifdef JTPLAY_SMB
-  for (const auto& sign_in : smb_sign_ins_)
-    smb::SetCredentials(sign_in.first, {sign_in.second.first, sign_in.second.second});
-#endif
-  if (restored)
-    SaveSettings();
-}
-
-void App::SaveSettings() {
-  if (settings_path_.empty())
-    return;
-  std::ostringstream out;
-  out << "sort=" << (int)sort_mode_ << "\n"
-      << "sort_desc=" << (sort_desc_ ? 1 : 0) << "\n"
-      << "view=" << (default_view_ == ViewMode::Grid ? "grid" : "list") << "\n"
-      << "photo_interval=" << photos_.settings().interval << "\n"
-      << "photo_effect=" << (int)photos_.settings().effect << "\n"
-      << "photo_shuffle=" << (photos_.settings().shuffle ? 1 : 0) << "\n"
-      << "repeat=" << (int)repeat_ << "\n"
-      << "shuffle=" << (shuffle_ ? 1 : 0) << "\n"
-      << "autoplay=" << (autoplay_ ? 1 : 0) << "\n"
-      << "night_mode=" << (player_->NightMode() ? 1 : 0) << "\n"
-      << "fit=" << (int)player_->GetFit() << "\n"
-      << "audio_delay=" << player_->AudioDelay() << "\n"
-      << "sub_scale=" << player_->SubtitleScale() << "\n"
-      << "audio_lang=" << audio_lang_ << "\n"
-      << "sub_lang=" << sub_lang_ << "\n"
-      << "screensaver=" << screensaver_sec_ << "\n"
-      << "mem_overlay=" << (mem_overlay_ ? 1 : 0) << "\n"
-      << "options_hint=" << options_hint_left_ << "\n";
-  for (const auto& setting : plugin_settings_->All())
-    out << "plugin." << setting.first << "=" << setting.second << "\n";
-  for (const auto& sign_in : smb_sign_ins_)
-    out << "smb." << sign_in.first << ".user=" << sign_in.second.first << "\n"
-        << "smb." << sign_in.first << ".password=" << sign_in.second.second << "\n";
-  // Whole or not at all: a console switched off mid-write must not come
-  // back with half its settings. Written on the Disk lane, which keeps the
-  // fsync out of the frame the setting was changed in; one after another
-  // there, so the last change is the one that stays. Before the lanes run
-  // (a restored file, at start) and after they stop, here.
-  auto write = [path = settings_path_, text = out.str()] {
-    if (!util::WriteFileAtomic(path, text))
-      Rml::Log::Message(Rml::Log::LT_WARNING, "Cannot write %s: %s", path.c_str(),
-                        std::strerror(errno));
-  };
-  if (!lanes_[(int)Lane::Disk].Post(write))
-    write();
-}
-
-// A server that came up and is not listed, or went and is: the network is
-// searched again (once for a burst of them, and not while a search runs).
-// An alive from one listed already, as each sends now and then, is not.
-void App::NoteSsdpNews(double now) {
-  std::vector<std::pair<std::string, bool>> news;
-  {
-    std::lock_guard<std::mutex> lock(ssdp_mutex_);
-    news.swap(ssdp_news_);
-  }
-  for (const auto& [udn, alive] : news)
-    if (alive != (registry_.Find(browse::DlnaKey(udn)) != nullptr))
-      ssdp_rescan_due_ = true;
-  GroupScan& scan = scans_[(int)browse::Source::Group::Network];
-  if (!ssdp_rescan_due_ || scan.running || now < ssdp_rescan_after_)
-    return;
-  ssdp_rescan_due_ = false;
-  ssdp_rescan_after_ = now + 10.0;
-  StartDiscovery(browse::Source::Group::Network);
-}
-
-// ---------------------------------------------------------------------------
 // Worker
 // ---------------------------------------------------------------------------
 
@@ -501,19 +353,6 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
     row.RegisterMember("gap", &ControlRow::gap);
   }
   ctor.RegisterArray<std::vector<ControlRow>>();
-  if (auto row = ctor.RegisterStruct<MenuRow>()) {
-    row.RegisterMember("section", &MenuRow::section);
-    row.RegisterMember("label", &MenuRow::label);
-    row.RegisterMember("value", &MenuRow::value);
-  }
-  ctor.RegisterArray<std::vector<MenuRow>>();
-  if (auto row = ctor.RegisterStruct<SettingRow>()) {
-    row.RegisterMember("section", &SettingRow::section);
-    row.RegisterMember("label", &SettingRow::label);
-    row.RegisterMember("value", &SettingRow::value);
-    row.RegisterMember("action", &SettingRow::action);
-  }
-  ctor.RegisterArray<std::vector<SettingRow>>();
   if (auto row = ctor.RegisterStruct<MarkRow>())
     row.RegisterMember("at", &MarkRow::at);
   ctor.RegisterArray<std::vector<MarkRow>>();
@@ -550,15 +389,13 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
   ctor.Bind("feat_progress", &bind_feat_progress_);
   ctor.Bind("feat_live", &bind_feat_live_);
   ctor.Bind("home_compact", &bind_home_compact_);
-  ctor.Bind("settings_page", &bind_settings_page_);
   ctor.Bind("tab_page", &bind_tab_page_);
   ctor.Bind("browse_tabs", &bind_browse_tabs_);
   ctor.Bind("list_scroll", &bind_list_scroll_);
-  ctor.Bind("home_settings", &bind_home_settings_);
-  ctor.Bind("settings", &setting_rows_);
-  ctor.Bind("sel_setting", &sel_setting_);
-  ctor.Bind("setting_title", &bind_setting_title_);
-  ctor.Bind("setting_about", &bind_setting_about_);
+  settings_.Bind(ctor, {
+    [this](std::vector<ui::SettingsPage::Item>& out) { BuildSettings(out); },
+    [this] { OpenMenu(); }, // what plays, if anything
+  });
 
   ctor.Bind("entries", &window_rows_); // see SyncEntryWindow()
   ctor.Bind("sel_window", &bind_sel_window_);
@@ -597,17 +434,15 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
   text_.Bind(ctor);
   sign_in_.Bind(ctor);
 
-  ctor.Bind("menu_open", &bind_menu_open_);
-  ctor.Bind("menu_dialog", &bind_menu_dialog_);
-  ctor.Bind("menu_title", &bind_menu_title_);
-  ctor.Bind("menu_meta", &bind_menu_meta_);
-  ctor.Bind("menu_progress", &bind_menu_progress_);
-  ctor.Bind("menu", &menu_rows_);
-  ctor.Bind("sel_menu", &sel_menu_);
-  ctor.Bind("menu_buttons", &menu_button_rows_);
-  ctor.Bind("sel_menu_button", &sel_menu_button_);
-  ctor.Bind("menu_on_buttons", &bind_menu_on_buttons_);
-  ctor.Bind("menu_button_label", &bind_menu_button_label_);
+  menu_.Bind(ctor, {
+    [this] { ClosePluginMenu(); },
+    [this] {
+      // The info bar was held up for the menu: it stays a while yet.
+      if (FullscreenPlayback())
+        info_deadline_ = Now() + kWatchInfoSec;
+    },
+    [this] { return text_.IsOpen(); },
+  });
 
   photos_.Bind(ctor, {
     [this](const std::string& uri) { ImagePathFor(uri); },
@@ -697,7 +532,7 @@ void App::Update() {
   }
 
   UpdateScreensaver(now);
-  photos_.Update(now, bind_menu_open_);
+  photos_.Update(now, menu_.IsOpen());
   ReleaseUnusedTextures(now);
 
   if (image_refresh_pending_) {
@@ -719,11 +554,11 @@ void App::Update() {
     // the options key) goes after a while without a key; the one select
     // brought up, for its buttons, stays until back sends it away. A list
     // of tracks open over it holds it. (The now-playing card always stays.)
-    if (bind_info_visible_ && !bind_watch_audio_ && !bind_menu_open_ && !info_stay_ &&
+    if (bind_info_visible_ && !bind_watch_audio_ && !menu_.IsOpen() && !info_stay_ &&
         now > info_deadline_)
       HideWatchInfo();
     // On the card the focus leaves its buttons the same way.
-    if (bind_watch_audio_ && bind_control_focus_ && !bind_menu_open_ && !info_stay_ &&
+    if (bind_watch_audio_ && bind_control_focus_ && !menu_.IsOpen() && !info_stay_ &&
         now > info_deadline_)
       FocusControls(false);
     // The top seek bar: always a moment after the last seek.
@@ -772,30 +607,14 @@ void App::Update() {
       ScrollSettled(EnsureRowVisible("sheet-rows", folder_picker_.SelectedRow(), kSheetRowPitch),
                     scroll_picker_waited_))
     folder_picker_.Scrolled();
-  // The menu has headings between its groups: rows are not all one pitch
-  // apart, so where the selected one is, is added up.
-  if (scroll_menu_pending_) {
-    float top = 0.0f;
-    for (int i = 0; i < sel_menu_ && i < (int)menu_rows_.size(); i++)
-      top += kMenuRowPitch + (menu_rows_[i].section.empty() ? 0.0f : kMenuSectionPitch);
-    float bottom = top + kMenuRowPitch;
-    if (sel_menu_ < (int)menu_rows_.size() && !menu_rows_[sel_menu_].section.empty())
-      bottom += kMenuSectionPitch; // its heading comes into view with it
+  if (menu_.WantsScroll()) {
+    float top, bottom;
+    menu_.SelectedSpan(top, bottom);
     if (ScrollSettled(EnsureSpanVisible("menu-rows", top, bottom, kMenuRowPitch),
                       scroll_menu_waited_))
-      scroll_menu_pending_ = false;
+      menu_.Scrolled();
   }
-  // The Settings page has headings between its rows, so it goes by the row
-  // itself rather than by a pitch.
-  if (scroll_settings_pending_) {
-    scroll_settings_pending_ = false;
-    const std::string id = "setting-" + std::to_string(sel_setting_);
-    if (Rml::Element* row = document_->GetElementById(id))
-      row->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest,
-                                                     Rml::ScrollAlignment::Nearest,
-                                                     Rml::ScrollBehavior::Instant,
-                                                     Rml::ScrollParentage::Closest));
-  }
+  settings_.Update();
   // Focusing a text field is what brings up the system keyboard. It waits
   // until the field is on screen: a data-if only hides its element
   // (display: none), and shows it in the context update after the change.
@@ -968,10 +787,7 @@ void App::ProcessEvent(Rml::Event& event) {
   // playback and the photo viewer, which tell them from a remote's channel
   // keys (see gamepad.h): there L1 / R1 are previous / next, and channel up
   // / down (PageUp / PageDown) next / previous.
-  const bool own_shoulders = !bind_filter_open_ && !text_.IsOpen() && !bind_menu_open_ &&
-                             !folder_picker_.IsOpen() && !sign_in_.IsOpen() &&
-                             (photos_.IsOpen() || FullscreenPlayback());
-  if (!own_shoulders) {
+  if (DialogOpen() || !(photos_.IsOpen() || FullscreenPlayback())) {
     if (key == gamepad::kKeyShoulderLeft)
       key = Rml::Input::KI_PRIOR;
     else if (key == gamepad::kKeyShoulderRight)
@@ -991,23 +807,19 @@ void App::ProcessEvent(Rml::Event& event) {
     return;
   }
 
-  // Global quit (keyboard only; controllers use the system's own menu).
-  if (key == Rml::Input::KI_Q &&
-      (event.GetParameter<int>("ctrl_key", 0) != 0)) {
+  const bool ctrl = event.GetParameter<int>("ctrl_key", 0) != 0;
+  // Quit: keyboard only (controllers use the system's own menu).
+  if (ctrl && key == Rml::Input::KI_Q) {
     SDL_Event quit = {};
     quit.type = SDL_QUIT;
     SDL_PushEvent(&quit);
     event.StopPropagation();
     return;
   }
-
-  // From a folder: Ctrl+F filters it, Ctrl+S searches the source. Not
-  // buttons of the controller; there the options menu has both.
-  if ((key == Rml::Input::KI_F || key == Rml::Input::KI_S) &&
-      (event.GetParameter<int>("ctrl_key", 0) != 0) &&
-      view_ == View::Browse && !bind_filter_open_ && !text_.IsOpen() &&
-      !bind_menu_open_ && !folder_picker_.IsOpen() && !sign_in_.IsOpen() && !photos_.IsOpen() &&
-      !FullscreenPlayback()) {
+  // In a folder, Ctrl+F filters it and Ctrl+S searches the source. (On a
+  // controller, the options menu has both.)
+  if (ctrl && (key == Rml::Input::KI_F || key == Rml::Input::KI_S) &&
+      view_ == View::Browse && !DialogOpen() && !photos_.IsOpen() && !FullscreenPlayback()) {
     if (key == Rml::Input::KI_F)
       OpenFilter();
     else
@@ -1016,269 +828,42 @@ void App::ProcessEvent(Rml::Event& event) {
     return;
   }
 
-  // The text fields come first: they have to see the typing. The sign-in
-  // dialog is over everything else.
-  if (sign_in_.IsOpen()) {
-    if (!sign_in_.HandleKey(event, key))
-      HandleTransportKey(key); // a remote's pause and stop reach what plays
-    return;
-  }
-  if (bind_filter_open_) {
-    HandleKeyFilter(event, key);
-    return;
-  }
-  if (text_.IsOpen()) {
-    if (!text_.HandleKey(event, key) && HandleTransportKey(key))
-      event.StopPropagation(); // a remote's pause and stop reach what plays
-    return;
-  }
-  if (folder_picker_.IsOpen()) {
-    if (!folder_picker_.HandleKey(event, key))
-      HandleTransportKey(key); // a remote's pause and stop reach what plays
-    return;
-  }
-  if (bind_menu_open_) {
-    HandleKeyMenu(event, key);
-    return;
-  }
-  if (photos_.IsOpen()) {
-    // With music under the slideshow, a remote's transport keys are the
-    // music's (a keyboard's X is its stop key, see HandleKeyBehind).
-    if (bind_watching_) {
-      const int k = key == Rml::Input::KI_X ? (int)Rml::Input::KI_MEDIA_STOP : key;
-      if (HandleMediaKey(k) || k == Rml::Input::KI_MEDIA_STOP) {
-        event.StopPropagation();
-        return;
-      }
-    }
-    photos_.HandleKey(event, key, !bind_watching_);
-    return;
-  }
-  if (FullscreenPlayback()) {
-    HandleKeyWatch(event, key);
-    return;
-  }
+  RouteKey(event, key);
+}
+
+bool App::DialogOpen() const {
+  return sign_in_.IsOpen() || bind_filter_open_ || text_.IsOpen() || folder_picker_.IsOpen() ||
+         menu_.IsOpen();
+}
+
+// The key goes to the topmost layer on screen, and only to it.
+void App::RouteKey(Rml::Event& event, int key) {
+  // A dialog with no use for a key lets a remote's pause and stop through
+  // to what plays.
+  auto dialog = [&](bool used) {
+    if (!used && HandleTransportKey(key))
+      event.StopPropagation();
+  };
+  if (sign_in_.IsOpen())        return dialog(sign_in_.HandleKey(event, key));
+  if (bind_filter_open_)        return HandleKeyFilter(event, key);
+  if (text_.IsOpen())           return dialog(text_.HandleKey(event, key));
+  if (folder_picker_.IsOpen())  return dialog(folder_picker_.HandleKey(event, key));
+  if (menu_.IsOpen())           return dialog(menu_.HandleKey(event, key));
+  if (photos_.IsOpen())         return HandleKeyPhotos(event, key);
+  if (FullscreenPlayback())     return HandleKeyWatch(event, key);
   // Playing behind the menus: a few keys still go to playback.
-  if (bind_watching_ && HandleKeyBehind(key)) {
-    event.StopPropagation();
-    return;
-  }
-  if (view_ == View::Home) {
-    HandleKeyHome(event, key);
-    return;
-  }
+  if (bind_watching_ && HandleKeyBehind(key))
+    return event.StopPropagation();
+  if (view_ == View::Home)      return HandleKeyHome(event, key);
   HandleKeyBrowse(event, key);
 }
 
 // ---------------------------------------------------------------------------
-// Artwork
-// ---------------------------------------------------------------------------
-
-std::string App::CoverDecorator(const std::string& path) {
-  if (path.empty())
-    return "none";
-  // Quoted, so a path with spaces or parentheses stays one argument.
-  return "image(\"" + path + "\" cover)";
-}
-
-std::string App::LogoDecorator(const std::string& path) {
-  if (path.empty())
-    return "none";
-  return "image(\"" + path + "\" contain)";
-}
-
-std::string App::EdgeColorOf(const std::string& path) {
-  if (path.empty())
-    return {};
-  auto it = edge_colors_.find(path);
-  if (it == edge_colors_.end())
-    it = edge_colors_.emplace(path, artcache::EdgeColor(path)).first;
-  return it->second;
-}
-
-std::string App::ImagePathFor(const std::string& uri, bool thumb) {
-  // Anything shown large (details, backdrop, now playing, the photo viewer)
-  // uses the screen-sized copy, so a camera original never becomes a
-  // texture. artcache answers for an already-made copy without any I/O;
-  // everything else goes to the artwork thread, because RmlUi wants a path
-  // now and the download is a blocking request.
-  std::string path;
-  const artcache::Status status =
-    thumb ? artcache::LookupThumb(uri, path) : artcache::LookupScreen(uri, path);
-  switch (status) {
-  case artcache::Status::Ready:
-    TrackTexture(path);
-    return path;
-  case artcache::Status::Failed:
-    return {};
-  case artcache::Status::Missing:
-    break;
-  }
-
-  const std::string key = (thumb ? "t:" : "f:") + uri;
-  if (!image_inflight_.insert(key).second)
-    return {}; // already asked for; the next refresh picks it up
-
-  {
-    std::lock_guard<std::mutex> lock(art_mutex_);
-    art_queue_.emplace_front(uri, thumb);
-    // Scrolling fast through a big wall asks for far more than it shows;
-    // what fell off the end is asked for again if it comes back on screen.
-    while (art_queue_.size() > kArtQueueMax) {
-      const auto& dropped = art_queue_.back();
-      image_inflight_.erase((dropped.second ? "t:" : "f:") + dropped.first);
-      art_queue_.pop_back();
-    }
-  }
-  art_cv_.notify_one();
-  return {};
-}
-
-// ---------------------------------------------------------------------------
-// Textures
-// ---------------------------------------------------------------------------
-//
-// RmlUi's texture database keeps an image loaded for as long as the
-// process runs: a decorator or <img> that stops using it does not free it.
-// Every cover scrolled past and every photo of a slideshow would stay in
-// video memory until the app ran out. So every path handed to the UI is
-// noted, and a sweep now and then releases the ones that no binding refers
-// to any more. Releasing one that is still drawn is harmless (RmlUi loads
-// it again on the next draw), but a path must be found unused on two
-// sweeps in a row first: a binding that was just changed may still be
-// drawn with its old image once before the data model catches up, and a
-// texture released then would be loaded again behind the sweep's back.
-
-namespace {
-
-constexpr double kTextureSweepSec = 1.0;
-
-// The path inside an image() decorator; "" for "none" and anything else.
-std::string DecoratorPath(const std::string& decorator) {
-  const std::string prefix = "image(\"";
-  if (decorator.compare(0, prefix.size(), prefix) != 0)
-    return {};
-  const size_t end = decorator.find('"', prefix.size());
-  return end == std::string::npos ? std::string()
-                                  : decorator.substr(prefix.size(), end - prefix.size());
-}
-
-} // namespace
-
-void App::TrackTexture(const std::string& path) {
-  if (!path.empty())
-    textures_[path] = 0;
-}
-
-void App::ReleaseUnusedTextures(double now) {
-  if (textures_.empty())
-    return;
-  if (now - textures_swept_at_ < kTextureSweepSec)
-    return;
-  textures_swept_at_ = now;
-
-  // Everything the UI can be showing right now.
-  std::set<std::string> live;
-  auto add = [&live](const std::string& path) {
-    if (!path.empty())
-      live.insert(path);
-  };
-  add(DecoratorPath(bind_backdrop_));
-  add(DecoratorPath(bind_detail_cover_));
-  add(bind_detail_image_);
-  add(bind_watch_image_);
-  add(DecoratorPath(bind_upnext_art_));
-  for (int layer = 0; layer < 2; layer++)
-    add(DecoratorPath(photos_.Art(layer)));
-  for (const EntryRow& row : entry_rows_)
-    add(DecoratorPath(row.art));
-  for (const ShelfRow& shelf : shelf_rows_)
-    for (const CardRow& card : shelf.cards)
-      add(DecoratorPath(card.art));
-
-  for (auto it = textures_.begin(); it != textures_.end();) {
-    if (live.count(it->first)) {
-      it->second = 0;
-      ++it;
-    } else if (++it->second >= 2) {
-      Rml::ReleaseTexture(it->first);
-      it = textures_.erase(it);
-    } else {
-      ++it;
-    }
-  }
-}
-
-void App::ArtworkMain() {
-  for (;;) {
-    std::pair<std::string, bool> job;
-    {
-      std::unique_lock<std::mutex> lock(art_mutex_);
-      art_cv_.wait(lock, [&] { return !art_queue_.empty() || !art_running_; });
-      if (!art_running_)
-        return;
-      job = std::move(art_queue_.front());
-      art_queue_.pop_front();
-    }
-    // The cache holds the result; the main thread only needs the signal.
-    if (job.second)
-      artcache::FetchThumb(job.first);
-    else
-      artcache::FetchScreen(job.first);
-    const std::string key = (job.second ? "t:" : "f:") + job.first;
-    Reply([this, key] {
-      image_inflight_.erase(key);
-      image_refresh_pending_ = true; // coalesced: one refresh per frame
-    });
-  }
-}
-
-void App::RefreshImageBindings() {
-  // Details pane follows the browse selection.
-  Rml::String detail;
-  bool logo = false;
-  std::string edge;
-  if (view_ == View::Browse) {
-    if (const browse::Entry* entry = SelectedEntry()) {
-      const std::string uri = ArtUri(*entry);
-      detail = ImagePathFor(uri);
-      logo = !detail.empty() && ShowsLogo(*entry);
-      // The colour around a logo, from its thumbnail rather than the
-      // screen-sized copy shown: the same border, a twentieth of the pixels
-      // to decode (on this thread). Until the thumbnail is there, none; its
-      // arrival refreshes these bindings.
-      if (logo) {
-        const std::string thumb = ImagePathFor(uri, true);
-        if (!thumb.empty())
-          edge = EdgeColorOf(thumb);
-      }
-    }
-  }
-  Set("detail_image", bind_detail_image_, detail);
-  Set("detail_cover", bind_detail_cover_, CoverDecorator(detail));
-  Set("detail_logo", bind_detail_logo_, logo);
-  Set("detail_bg", bind_detail_bg_, Rml::String(edge.empty() ? "transparent" : edge));
-
-  // Now-playing card / transport bar follows the playing item.
-  Rml::String watch;
-  if (bind_watching_)
-    watch = ImagePathFor(playing_.image);
-  Set("watch_image", bind_watch_image_, watch);
-
-  UpdateBackdrop();
-}
-
-// The selected item's artwork behind everything: at home, the featured
-// card's, large across the top as the banner's picture; while browsing,
-// the selection's, dim (Kodi's fanart).
-// ---------------------------------------------------------------------------
 // Memory overlay
 // ---------------------------------------------------------------------------
 //
-// One line for watching memory while navigating: the libc's heap, which every
-// allocation in the process shares and which is what a leak fills. Measured
-// once a second, not every frame: the call is not free and nothing here
-// changes faster.
+// The libc heap in use, in a corner: what a leak fills. Measured once a
+// second; the call is not free.
 
 namespace {
 

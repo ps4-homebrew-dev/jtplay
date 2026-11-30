@@ -62,8 +62,8 @@ void App::PromptSmbSignIn(const browse::SourcePtr& source, std::function<void()>
   const std::string why = level && source == current_source_ &&
                               level->error == smb::kSignInRefused
                             ? level->error : std::string();
-  if (bind_menu_open_)
-    CloseMenu();
+  if (menu_.IsOpen())
+    menu_.Close();
   sign_in_.Open("Sign in to " + smb->Name(), why, user,
     [this, host, then](const std::string& user, const std::string& password) {
       SetSmbSignIn(host, user, password);

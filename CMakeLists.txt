@@ -48,12 +48,21 @@ add_executable(jtplay
     src/app_browse.cpp
     src/app_home.cpp
     src/app_library.cpp
+    src/app_menu.cpp
     src/app_photo.cpp
+    src/app_queue.cpp
+    src/app_search.cpp
+    src/app_settings.cpp
+    src/app_sources.cpp
     src/app_favorites.cpp
     src/app_smb.cpp
+    src/app_view.cpp
+    src/app_art.cpp
     src/ui/sign_in_dialog.cpp
     src/ui/folder_picker.cpp
+    src/ui/options_menu.cpp
     src/ui/photo_viewer.cpp
+    src/ui/settings_page.cpp
     src/ui/text_dialog.cpp
     src/app_watch.cpp
     src/artcache.cpp

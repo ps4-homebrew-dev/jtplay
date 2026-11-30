@@ -1,16 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Application shell, structured after ps5-payload-dev/tvhp: all RmlUi access
-// happens on the main thread; anything that touches the network or the disk
-// (discovery, browsing, opening a stream) runs on a worker thread, one per
-// kind of work (see Lane), whose results are polled once per frame in
-// Update().
+// The app: everything on screen, driven by a remote or a controller (every
+// action is a key press, see gamepad.cpp). It is one class, split over
+// files by topic:
 //
-// The app itself is source-agnostic: it browses browse::Source objects that
-// browse::Providers discover (DLNA servers, local directories, ...).
+//   app.cpp            start, stop, the frame loop, workers, key routing
+//   app_home.cpp       the tabs and Home's rows
+//   app_sources.cpp    finding sources; the Sources tab
+//   app_browse.cpp     inside a source: folders, the info panel, previews
+//   app_view.cpp       sort, list or grid, the artwork of rows
+//   app_search.cpp     filter and search
+//   app_menu.cpp       what each options menu holds
+//   app_favorites.cpp  adding, moving and folders of favorites
+//   app_library.cpp    resume points, watched, recent
+//   app_watch.cpp      playback on screen and its keys
+//   app_queue.cpp      what plays next
+//   app_photo.cpp      the photo viewer's side of the app
+//   app_settings.cpp   the Settings page's contents, settings.ini
+//   app_art.cpp        artwork and textures
+//   app_smb.cpp        signing in to SMB servers
 //
-// The UI is driven by a TV remote or game controller only; every action is
-// a key press (see gamepad.cpp for how buttons map to keys).
+// Self-contained pieces of the screen live in src/ui/ (dialogs, the
+// options menu, the photo viewer, the Settings page). Anything that waits
+// on the network or the disk runs on a worker thread (see Lane); only the
+// main thread touches the UI.
 #pragma once
 
 #include <atomic>
@@ -36,7 +49,9 @@
 #include "upnp/ssdp.h"
 #include "util/worker.h"
 #include "ui/folder_picker.h"
+#include "ui/options_menu.h"
 #include "ui/photo_viewer.h"
+#include "ui/settings_page.h"
 #include "ui/sign_in_dialog.h"
 #include "ui/text_dialog.h"
 #include "visualizer.h"
@@ -77,6 +92,11 @@ public:
   void ProcessEvent(Rml::Event& event) override;
 
 private:
+  // Keys go to the topmost layer on screen: a dialog or menu, the photo
+  // viewer, full screen playback, then the screen underneath.
+  void RouteKey(Rml::Event& event, int key);
+  bool DialogOpen() const; // the sign-in, a text field, the folder picker, a menu
+
   enum class View { Home, Browse };
 
   // Browse lists draw as rows or as a wall of artwork tiles.
@@ -115,11 +135,9 @@ private:
     // How it is shown (a ViewMode), once worked out: see LevelView. -1
     // until then.
     int view = -1;
-    // Not empty: the source has more than it listed, and this is what it
-    // wants handed back for the next page (Source::BrowsePage). The list
-    // then ends in a row that lists it (see LoadMore), below whatever the
-    // order. 'folder' is the folder a list of search results was searched
-    // from, which its next page is searched from too.
+    // Not empty: the token for the source's next page (Source::BrowsePage);
+    // the list then ends in a Load more row. 'folder': where a list of
+    // results was searched from, for its next page.
     std::string next;
     std::string folder;
   };
@@ -158,11 +176,8 @@ private:
     bool favorite = false;
     bool watched = false;
     bool playing = false; // the item in the player right now
-    // A source's logo (on the list of sources), drawn whole on its own
-    // background rather than cropped to fill the tile; 'bg' is the colour
-    // of its edge when that is one colour (see artcache::EdgeColor), and
-    // "transparent" otherwise: never empty, as a data-style binding is
-    // evaluated even where its data-if hides it.
+    // A source's logo: drawn whole on 'bg', its edge colour (or
+    // "transparent"; never empty: a data-style is evaluated even when hidden).
     bool logo = false;
     Rml::String bg = "transparent";
     // The row after the last entry that lists more of the folder (see
@@ -177,11 +192,6 @@ private:
     Rml::String label;
     Rml::String value;
   };
-  struct MenuRow {
-    Rml::String section; // a heading above the first row of a group
-    Rml::String label;
-    Rml::String value;  // current setting, "" for plain actions
-  };
   struct ControlRow {   // a button of the playback controls (see below)
     Rml::String icon;
     bool on = false;    // a mode that is on: shuffle, repeat, subtitles
@@ -193,81 +203,30 @@ private:
     bool operator!=(const ControlRow& o) const { return !(*this == o); }
   };
 
-  // An entry of the options menu. 'value' reports the current setting;
-  // 'change' is called with -1/+1 for left/right and 0 for select. Actions
-  // without a value close the menu when selected. 'section', on the first
-  // entry of a group, is the heading over it (see MenuSection).
-  struct MenuItem {
-    std::string label;
-    std::function<std::string()> value;
-    std::function<void(int)> change;
-    std::string section;
-  };
-  // A button of the options menu's bar along its bottom, Kodi style: what
-  // is done to the screen as a whole rather than to the item in focus
-  // (search, filter, refresh, list or grid; back to what plays, stop it).
-  // Drawn as the playback controls are (ControlRow), its label beside the
-  // bar while it has the focus. Select closes the menu and runs it.
-  struct MenuButton {
-    std::string icon;
-    std::string label;
-    std::function<void()> action;
-    bool on = false;  // what it toggles is on now (a filter is set)
-  };
-  // A row of the Settings page: a setting (left / right change it, select
-  // steps it on) or an action (select runs it; 'value' is then what it
-  // would act on, such as how many, and may be empty).
-  struct SettingRow {
-    Rml::String section;  // a heading above the first row of a section
-    Rml::String label;
-    Rml::String value;
-    bool action = false;
-  };
-  struct SettingItem {
-    std::string section;
-    std::string label;
-    std::string about;
-    std::function<std::string()> value;
-    std::function<void(int)> change; // -1 / +1 left / right, 0 select
-    bool action = false;
-  };
 
   bool SetupDataModel(Rml::Context* context, std::string& error);
 
-  // --- Workers -----------------------------------------------------------
-  // Blocking work runs on background threads, one per lane; within a lane,
-  // tasks run strictly in the order they were posted. The lanes keep one
-  // kind of waiting from holding up another: a search for servers does not
-  // delay a folder, and neither delays stopping what plays.
+  // --- Workers (app.cpp) ---------------------------------------------------
+  // A thread per lane, so one kind of waiting never holds up another; in a
+  // lane, tasks run in order. Reply() hands a result to the main thread,
+  // which applies it in the next Update(). 'busy' shows the spinner.
   //
   //   Discovery  Provider::Discover()
   //   Browse     Source::Browse() and Search()
-  //   Playback   Source::Resolve(), then player_->Open(); player_->Stop()
-  //              (the only lane that may call those two)
-  //
-  // A task hands its result back with Reply(), whose callback runs on the
-  // main thread in the next Update() -- the only place the UI and the data
-  // model are touched. With 'busy', the task counts towards the activity
-  // indicator in the top bar from the moment it is posted.
-  // (Preview: what is in the focused folder, see RequestPreview; apart, so
-  // it never holds up opening a folder. Disk: saving the library, see
-  // SaveLibrary.)
+  //   Playback   Source::Resolve(), player_->Open() and Stop() (only here)
+  //   Preview    what is in the folder in focus
+  //   Disk       saving the library
   enum class Lane { Discovery, Browse, Playback, Preview, Disk, Count };
   void PostTask(Lane lane, std::function<void()> task, bool busy = true);
-  // Saves the library on the Disk lane: putting a full library into words
-  // and syncing it to disk takes milliseconds on a desktop and more on a
-  // console's storage, too long for a frame. Saves asked for while one
-  // waits its turn are one save. (Shutdown saves directly, after the lanes
-  // have stopped.)
+  // Saves the library on the Disk lane: too slow for a frame on a console.
+  // Saves asked for while one waits are one save.
   void SaveLibrary();
   std::atomic<bool> library_save_queued_{false};
   void Reply(std::function<void()> apply);
   void RunReplies();
 
-  // The browse (or search) the browse view is waiting for. Starting a new
-  // one, or walking away, gives up on the one in flight: its result is
-  // dropped when it arrives (the ticket no longer matches), and the token
-  // tells the lane to stop waiting for it (see net/cancel.h).
+  // The browse (or search) the browse view waits for. A new one, or
+  // leaving, abandons it: its result is dropped, and the token cancels it.
   struct BrowseTicket {
     uint32_t id = 0;
     net::CancelToken cancel;
@@ -287,12 +246,12 @@ private:
     model_.DirtyVariable(name);
   }
 
-  // --- Settings ----------------------------------------------------------
+  // --- Settings (app_settings.cpp) ------------------------------------------
   void LoadSettings();
   // Writes on the Disk lane (directly while the lanes are not running).
   void SaveSettings();
 
-  // --- Library (favorites, resume points) ----------------------------------
+  // --- Library (app_library.cpp, app_favorites.cpp) -------------------------
   // The source and source-native id 'entry' belongs to, also for entries
   // listed under Favorites / Continue watching. False when unknown.
   bool Identify(const browse::Entry& entry, library::Ref& out) const;
@@ -306,10 +265,8 @@ private:
   // with its picture (its logo, or artwork seen in it).
   library::Ref SourceRef(const browse::SourcePtr& source) const;
   void ToggleSourceFavorite(const browse::SourcePtr& source);
-  // Of a favorite that is a source's top folder (see SourceRef) or a saved
-  // search of it: its picture as the source has it now, and whether that
-  // is its own logo (shown whole, as on the list of sources). "" for
-  // anything else.
+  // A favorite that is a source's top folder or a saved search of it: the
+  // source's picture now, and whether that is a logo. "" for anything else.
   std::string SourceFavoriteArt(const browse::Entry& entry, bool* logo = nullptr) const;
   // Snapshots of where a video was stopped (see RecordProgress) live in the
   // cache directory and go when their resume point does.
@@ -329,12 +286,7 @@ private:
   // Library changed: refresh what shows it (rows, counts, library views).
   void OnLibraryChanged();
 
-  // --- Home view -----------------------------------------------------------
-  // Tabs across the top, Home, Favorites, Sources and Settings (see
-  // app_home.cpp). Home's page is rows of cards: what plays and Continue
-  // watching. Favorites' page is the favorites, in their folders, and
-  // Sources' the list of sources, both in the browse view (see
-  // OpenFavoritesTab, OpenSourcesList); Settings', a list of what can be set.
+  // --- Home view (app_home.cpp, app_sources.cpp) -----------------------------
   enum class TabKind { Home, Favorites, Sources, Settings };
   struct TabItem {
     TabKind kind;
@@ -377,20 +329,15 @@ private:
   void HandleKeyHome(Rml::Event& event, int key);
   // Settings: the page under the Settings tab, a list of what can be set
   // (see BuildSettings), down from the tab as rows are anywhere else.
-  void BuildSettings();
-  void RebuildSettingRows();          // values -> the page
-  void EnterSettings();               // focus from the tab into the list
-  void HandleKeySettings(Rml::Event& event, int key);
+  void BuildSettings(std::vector<ui::SettingsPage::Item>& out);
   void ConfirmForgetContinue();       // asks, then empties Continue watching
   // A setting with more choices than anyone wants to step through one by
   // one: the menu lists them all, on the current one, and 'pick' is called
   // with the index of the one chosen.
   void OpenChoiceMenu(const std::string& title, const std::vector<std::string>& choices,
                       int current, std::function<void(int)> pick);
-  // Asks for a line of text in the text dialog (on a console, the system
-  // keyboard), from wherever the user is. 'done' gets what was typed;
-  // nothing at all when the dialog is closed without typing.
-  // With 'secret', what is typed shows as dots.
+  // A line of text from the text dialog (on a console, the system
+  // keyboard). 'done' gets it; not called on cancel. 'secret' shows dots.
   void OpenTextEntry(const std::string& title, const std::string& initial, size_t max_length,
                      bool secret, std::function<void(const std::string&)> done);
   void ApplyLanguages();              // preferred languages -> player
@@ -403,164 +350,9 @@ private:
   void UpdateFeature();               // the banner's text, from FeaturedIndex
   void GoHome();
 
-  // --- Browse view -------------------------------------------------------
-  void OpenSource(const browse::SourcePtr& source); // browse its root
-  // The folders on screen, down to the last one listed (not results of a
-  // search), each with the entry in focus.
-  std::vector<library::PlaceLevel> CurrentPlace() const;
-  // Continue watching: back to the folder the item was played from (as
-  // the library remembers it, see launch_place_), the item resumed from
-  // there. False when there is no such place (or its source is not
-  // found): the caller plays the card as it is.
-  bool ResumeInPlace(const browse::Entry& card);
-  // The card ResumeInPlace is opening a folder for, and that request.
-  browse::Entry pending_resume_card_;
-  std::string pending_resume_id_;
-  uint32_t pending_resume_request_ = 0;
-  void EnterContainer(const browse::Entry& entry);
-  // Back one level; from the top of a source, to the list of sources (or
-  // home); from that list, up to its tab.
-  void LeaveContainer();
-  void RefreshContainer();               // re-list the current folder
-  // 'keep': the entry to put the cursor on (by id), if it is there.
-  void RequestBrowse(const std::string& id, const std::string& name,
-                     bool replace, const std::string& keep = std::string());
-  // Where the source on screen was left, remembered for the next time it
-  // is opened (OpenSource reopens it there). Not for the library's views.
-  void RememberPlace();
-  bool LibraryView(const browse::SourcePtr& source) const;
-  // The focused folder's first entries, in the info panel: listed in the
-  // background a moment after the focus stops on it, and kept.
-  void RequestPreview();
-  void ShowPreview();
-  void RebuildEntryRows();
-  void RebuildDetail();
-  void RebuildCrumb();
-  // Moves the selection; single steps wrap around the ends of the list,
-  // larger jumps stop at them.
-  void MoveSelection(int delta);
-  void ActivateSelection();
-  // The folder on screen has more than it listed: the next page of it,
-  // added to what is listed (the "Load more" row at the end of the list,
-  // which reaching starts this too). Kept in the folder's order, so with
-  // the list sorted otherwise, the new entries take their places in it.
-  bool HasMore() const;
-  bool OnMoreRow() const;
-  void LoadMore();
-  void UpdateMoreRow(); // its label, as loading starts and stops
-  uint32_t more_request_ = 0; // the browse request that is loading more
-  // An entry the cursor is to go back to (where a source was left, the one
-  // a refresh was on) that a later page has: pages are loaded until it
-  // turns up, kSeekPages at most, unless the cursor is moved meanwhile.
-  std::string more_seek_id_;
-  int more_seek_left_ = 0;
-  void HandleKeyBrowse(Rml::Event& event, int key);
-  // List or grid is a choice per folder: the one set for it (options menu
-  // > View, remembered in the library), or else the one of the folder it
-  // is in. Above a source's top there is the list of sources (opened from
-  // there; otherwise the default, as the list of sources' own is), so a
-  // choice made there goes for every source that has none of its own.
-  // SetViewMode: the user's choice for the folder on screen.
-  void SetViewMode(ViewMode mode);
-  ViewMode LevelView(size_t index);
-  void ShowViewMode(ViewMode mode);          // the folder on screen's, shown
-  ViewMode SourcesListView() const;          // the list of sources'
-  ViewMode default_view_ = ViewMode::List;   // settings.ini "view"
-  ViewMode view_root_ = ViewMode::List;      // what a top folder inherits
-  // Asks for the artwork of the rows (or cards) on screen and around them,
-  // and fills in what has arrived. Cheap when nothing changed.
-  void UpdateVisibleArt();
-  // "image(\"path\" cover)" for a decorator, "none" for no path.
-  static std::string CoverDecorator(const std::string& path);
-  // The same, the whole picture, within the box (a logo).
-  static std::string LogoDecorator(const std::string& path);
-  // artcache::EdgeColor, once per picture.
-  std::string EdgeColorOf(const std::string& path);
-  std::map<std::string, std::string> edge_colors_;
-  // The entry is a source on the list of sources with a logo of its own.
-  bool ShowsLogo(const browse::Entry& e) const;
-  const browse::Entry* SelectedEntry() const;
-  BrowseLevel* CurrentLevel();
-
-  // --- Filter ------------------------------------------------------------
-  // Options menu > Filter (or Ctrl+F) narrows the list on screen to the
-  // entries whose name or description hold every word typed. A bar above
-  // the list takes the typing and the list follows it as it goes; on a
-  // console, focusing the field brings up the system keyboard. Return keeps
-  // the filter and goes back to the list, Escape drops it. The filter
-  // belongs to the folder (the level), and works in every source, since it
-  // only looks at what is listed.
-  void OpenFilter();
-  void CloseFilter();                         // keeps the filter
-  void ClearFilter();
-  void ApplyFilter(const std::string& text);  // the current level's filter
-  // What is in the field, as typed; "" if nothing.
-  std::string FilterFieldText() const;
-  void HandleKeyFilter(Rml::Event& event, int key);
-
-  // --- Search ------------------------------------------------------------
-  // Options menu > Search (or Ctrl+S), for sources that can ask their
-  // backend (Source::CanSearch): a dialog with a text field, and what the
-  // backend finds is listed as a level of its own on the browse stack, so
-  // back returns to the folder, selection and all. Unlike the filter it
-  // reaches content that is not listed.
-  void OpenSearch();
-  // The list of sources (the Sources tab), in the browse view as any
-  // folder: every source there is, remembered or found, most used first,
-  // on 'select_key' (or the one last opened from it). Select opens one,
-  // back from its top returns here; Search in its options menu searches
-  // the library and every source that can.
-  void OpenSourcesList(const std::string& select_key = std::string());
-  // The list again, as the sources found now are, on the same one.
-  void RefreshSourcesList();
-  browse::Listing SourcesListing();
-  // On the list itself (not results searched from it).
-  bool OnSourcesList() const {
-    return view_ == View::Browse && current_source_ &&
-           current_source_ == sources_source_ && path_.size() == 1;
-  }
-
-  // The Favorites tab's page: the favorites outside any folder, and the
-  // folders made to sort the rest into (see library::FavoriteFolder), in
-  // the browse view. Select opens a folder as any other; back from the top
-  // returns to the tabs. The options menu makes, renames, moves and deletes
-  // folders, and moves favorites from one to another.
-  void OpenFavoritesTab();
-  bool OnFavoritesTab() const {
-    return view_ == View::Browse && current_source_ &&
-           current_source_ == favorites_source_ && path_.size() == 1 &&
-           path_[0].id.empty() && path_[0].query.empty();
-  }
-  // A page under a tab: the tabs are over it (see SetBrowseTabs).
-  bool OnTabPage() const { return OnSourcesList() || OnFavoritesTab(); }
-  // From one tab page along the tabs to the one at 'index' (another page,
-  // or Home's or Settings' tab), the focus staying on the tabs.
-  void GoToTab(int index);
-  // The folder of favorites on screen: the top or one of those made for
-  // them (not a favorite folder of a source's, nor search results).
-  bool InFavoritesTree() const;
-  std::string CurrentFavoritesFolder() const; // "" = the top
-  // Lists that folder again, on 'select' (an entry id) if given, else on
-  // the same entry; a folder that has gone is left for the one above it.
-  void RefreshFavoritesLevel(const std::string& select = std::string());
-  // The options menu's part for a folder of favorites, and for moving a
-  // favorite or a folder into another (a list of them, the top first).
-  // (Rename..., Move..., then 'before_delete' adds its rows, then Delete.)
-  void AddFavoriteFolderActions(const browse::Entry& entry,
-                                const std::function<void()>& before_delete = nullptr);
-  // Asks before deleting a folder of favorites with anything in it, as
-  // that goes too; an empty one goes at once.
-  void ConfirmDeleteFavoriteFolder(const std::string& folder);
-  void NewFavoritesFolder();
-
-  // --- The folder picker ---------------------------------------------------
-  // Saving to and moving within Favorites, through the folder picker
-  // (app_favorites.cpp). 'ref' as the library keeps it, 'name' as shown.
-  void PickFolderToSave(const library::Ref& ref, const std::string& name);
-  void PickFolderToMove(const std::string& folder);
-  void NewFolderInPicker(const std::string& parent);
-  std::string FavoriteFolderName(const std::string& folder) const; // "Favorites" for ""
-  // A source as listed there: its key, and the source if it is found.
+  // The Sources and Favorites tabs: their pages are the browse view, with
+  // the tabs above it.
+  // A source on the Sources tab: its key, and the source once found.
   struct ListedSource {
     std::string key, name;
     std::string icon;
@@ -590,45 +382,165 @@ private:
   // ('rows').
   void LeaveSourcesTab(const std::string& tab, bool rows);
   void HandleKeySourcesTabs(Rml::Event& event, int key);
+
+  // --- Browse view (app_browse.cpp) -----------------------------------------
+  void OpenSource(const browse::SourcePtr& source); // browse its root
+  // The folders on screen, down to the last one listed (not results of a
+  // search), each with the entry in focus.
+  std::vector<library::PlaceLevel> CurrentPlace() const;
+  // Continue watching: reopens the folder the item was played from, and
+  // resumes it there. False when that place is gone.
+  bool ResumeInPlace(const browse::Entry& card);
+  // The card ResumeInPlace is opening a folder for, and that request.
+  browse::Entry pending_resume_card_;
+  std::string pending_resume_id_;
+  uint32_t pending_resume_request_ = 0;
+  void EnterContainer(const browse::Entry& entry);
+  // Back one level; from the top of a source, to the list of sources (or
+  // home); from that list, up to its tab.
+  void LeaveContainer();
+  void RefreshContainer();               // re-list the current folder
+  // 'keep': the entry to put the cursor on (by id), if it is there.
+  void RequestBrowse(const std::string& id, const std::string& name,
+                     bool replace, const std::string& keep = std::string());
+  // Where the source on screen was left, remembered for the next time it
+  // is opened (OpenSource reopens it there). Not for the library's views.
+  void RememberPlace();
+  bool LibraryView(const browse::SourcePtr& source) const;
+  // The focused folder's first entries, in the info panel: listed in the
+  // background a moment after the focus stops on it, and kept.
+  void RequestPreview();
+  void ShowPreview();
+  void RebuildEntryRows();
+  void RebuildDetail();
+  void RebuildCrumb();
+  // Moves the selection; single steps wrap around the ends of the list,
+  // larger jumps stop at them.
+  void MoveSelection(int delta);
+  void ActivateSelection();
+  // The next page of the folder on screen, added in the folder's order
+  // (the Load more row; reaching it starts this too).
+  bool HasMore() const;
+  bool OnMoreRow() const;
+  void LoadMore();
+  void UpdateMoreRow(); // its label, as loading starts and stops
+  uint32_t more_request_ = 0; // the browse request that is loading more
+  // An entry the cursor is to go back to (where a source was left, the one
+  // a refresh was on) that a later page has: pages are loaded until it
+  // turns up, kSeekPages at most, unless the cursor is moved meanwhile.
+  std::string more_seek_id_;
+  int more_seek_left_ = 0;
+  void HandleKeyBrowse(Rml::Event& event, int key);
+  // List or grid is set per folder (and remembered); a folder with none
+  // takes its parent's. Set on the list of sources, it goes for every
+  // source without its own.
+  void SetViewMode(ViewMode mode);
+  ViewMode LevelView(size_t index);
+  void ShowViewMode(ViewMode mode);          // the folder on screen's, shown
+  ViewMode SourcesListView() const;          // the list of sources'
+  ViewMode default_view_ = ViewMode::List;   // settings.ini "view"
+  ViewMode view_root_ = ViewMode::List;      // what a top folder inherits
+  // Asks for the artwork of the rows (or cards) on screen and around them,
+  // and fills in what has arrived. Cheap when nothing changed.
+  void UpdateVisibleArt();
+  // "image(\"path\" cover)" for a decorator, "none" for no path.
+  static std::string CoverDecorator(const std::string& path);
+  // The same, the whole picture, within the box (a logo).
+  static std::string LogoDecorator(const std::string& path);
+  // artcache::EdgeColor, once per picture.
+  std::string EdgeColorOf(const std::string& path);
+  std::map<std::string, std::string> edge_colors_;
+  // The entry is a source on the list of sources with a logo of its own.
+  bool ShowsLogo(const browse::Entry& e) const;
+  const browse::Entry* SelectedEntry() const;
+  BrowseLevel* CurrentLevel();
+
+  // --- Filter (app_search.cpp) ----------------------------------------------
+  // Narrows the list on screen, as it is typed, to what holds every word.
+  // It belongs to the folder, and works in every source.
+  void OpenFilter();
+  void CloseFilter();                         // keeps the filter
+  void ClearFilter();
+  void ApplyFilter(const std::string& text);  // the current level's filter
+  // What is in the field, as typed; "" if nothing.
+  std::string FilterFieldText() const;
+  void HandleKeyFilter(Rml::Event& event, int key);
+
+  // --- Search (app_search.cpp) ----------------------------------------------
+  // Asks the source (Source::CanSearch). The results are a level of their
+  // own on the browse stack, so back returns to the folder.
+  void OpenSearch();
   void RequestSearch(const std::string& query);
   // Index in path_ of the folder a search starts from: the current level, or
   // the one below it when the current level is itself a list of results.
   size_t SearchScope() const;
+  // The Sources tab's page: every source, remembered or found, most used
+  // first, on 'select_key' (or the one last opened).
+  void OpenSourcesList(const std::string& select_key = std::string());
+  // The list again, as the sources found now are, on the same one.
+  void RefreshSourcesList();
+  browse::Listing SourcesListing();
+  // On the list itself (not results searched from it).
+  bool OnSourcesList() const {
+    return view_ == View::Browse && current_source_ &&
+           current_source_ == sources_source_ && path_.size() == 1;
+  }
 
-  // --- Sorting -----------------------------------------------------------
+  // The Favorites tab's page: favorites and their folders, in the browse
+  // view. Back from its top returns to the tabs.
+  void OpenFavoritesTab();
+  bool OnFavoritesTab() const {
+    return view_ == View::Browse && current_source_ &&
+           current_source_ == favorites_source_ && path_.size() == 1 &&
+           path_[0].id.empty() && path_[0].query.empty();
+  }
+  // A page under a tab: the tabs are over it (see SetBrowseTabs).
+  bool OnTabPage() const { return OnSourcesList() || OnFavoritesTab(); }
+  // From one tab page along the tabs to the one at 'index' (another page,
+  // or Home's or Settings' tab), the focus staying on the tabs.
+  void GoToTab(int index);
+  // The folder of favorites on screen: the top or one of those made for
+  // them (not a favorite folder of a source's, nor search results).
+  bool InFavoritesTree() const;
+  std::string CurrentFavoritesFolder() const; // "" = the top
+  // Lists that folder again, on 'select' (an entry id) if given, else on
+  // the same entry; a folder that has gone is left for the one above it.
+  void RefreshFavoritesLevel(const std::string& select = std::string());
+  // The options menu's part for a folder of favorites, and for moving a
+  // favorite or a folder into another (a list of them, the top first).
+  // (Rename..., Move..., then 'before_delete' adds its rows, then Delete.)
+  void AddFavoriteFolderActions(const browse::Entry& entry,
+                                const std::function<void()>& before_delete = nullptr);
+  // Asks before deleting a folder of favorites with anything in it, as
+  // that goes too; an empty one goes at once.
+  void ConfirmDeleteFavoriteFolder(const std::string& folder);
+  void NewFavoritesFolder();
+
+  // --- Favorites folders (app_favorites.cpp) -------------------------------
+  // Saving to and moving within Favorites, through the folder picker
+  // (app_favorites.cpp). 'ref' as the library keeps it, 'name' as shown.
+  void PickFolderToSave(const library::Ref& ref, const std::string& name);
+  void PickFolderToMove(const std::string& folder);
+  void NewFolderInPicker(const std::string& parent);
+  std::string FavoriteFolderName(const std::string& folder) const; // "Favorites" for ""
+
+  // --- Sorting (app_view.cpp) ----------------------------------------------
   void SortLevel(BrowseLevel& level) const;   // raw -> entries
   void SetSort(SortMode mode, bool descending);
   void CycleSortMode(int direction);
   std::string SortLabel() const;
+  std::string SortOrderLabel() const;
   std::string EntryMeta(const browse::Entry& entry) const;
 
-  // --- Options menu ------------------------------------------------------
-  // The menus are lists of groups, each under a heading and always in the
-  // same order: what the item in focus can do, its folder, finding things
-  // in it, how it is shown, the plugin's settings and, last, what plays
-  // behind the menus.
+  // --- Options menu (app_menu.cpp) ------------------------------------------
+  // (The order of its sections is in app_menu.cpp.)
   void OpenMenu();
   void AddEntryActions(const browse::Entry& entry);
   // The Favorites section of a menu, for 'entry' (null: none in focus).
   void AddFavoriteActions(const browse::Entry* entry);
-  // The search on screen (a list of results) as a favorite to keep: a
-  // saved search (library::SavedSearchId), against the source searched,
-  // named by what was searched for. False when what is on screen is not
-  // the results of one source's search (Search all sources has none).
+  // The results on screen as a saved search, to keep as a favorite. False
+  // when they are not one source's (Search all sources).
   bool SavedSearchRef(library::Ref& ref) const;
-  // Entries added to menu_items_ from here on belong under 'title': the
-  // next one added gets the heading (none, if no entry follows).
-  void MenuSection(const std::string& title);
-  void AddMenuItem(MenuItem item);
-  // A button of the bar along the bottom; 'gap' sets it apart from the one
-  // before (another group: what plays).
-  void AddMenuButton(MenuButton button, bool gap = false);
-  void ClearMenuButtons(); // with menu_items_, whenever a menu starts over
-  void HandleKeyMenuButtons(int key);
-  void ShowMenu(int selection = 0);  // menu_items_ -> the screen
-  // Puts the focus on the bar of buttons (true) or the rows (false).
-  void FocusMenuButtons(bool on);
-  void CloseMenu();
   // A plugin's settings (what the Settings page lists for it) as a menu of
   // their own, from the options menu of anything that is the plugin's.
   // PluginOf() is null for a source that is not a plugin's.
@@ -644,39 +556,25 @@ private:
                     const std::string& password);
   void OpenPluginMenu(const std::shared_ptr<browse::JsPlugin>& plugin, int selection = 0);
   void ClosePluginMenu();
-  // The settings one plugin declares, as rows for the Settings page or for
-  // the plugin's menu. 'menu' (re)opens that menu, for a setting whose
-  // list of choices or text dialog took its place; empty on the Settings
-  // page, whose rows stay where they are.
+  // A plugin's settings, as rows for the Settings page or its own menu.
+  // 'menu' reopens that menu after a list of choices took its place.
   void AddPluginSettings(const std::shared_ptr<browse::JsPlugin>& plugin,
-                         std::vector<SettingItem>& out, std::function<void()> menu);
-  void RebuildMenuRows();
-  void HandleKeyMenu(Rml::Event& event, int key);
+                         std::vector<ui::SettingsPage::Item>& out, std::function<void()> menu);
 
-  // --- Playback ----------------------------------------------------------
-  // Playback starts full screen. Back leaves full screen without stopping:
-  // the menus come back, drawn over the video (or, for audio, over their
-  // usual background) while it plays on, Kodi style. Triangle (or Tab), or
-  // selecting the item that is playing, returns to full screen; stopping
-  // is the stop button of the controls, hold back, the X key, a remote's
-  // stop key or the options menu.
+  // --- Playback (app_watch.cpp, app_queue.cpp) -----------------------------
+  // bind_watching_: something plays. bind_fullscreen_: it has the screen;
+  // otherwise the menus are over it.
   //
-  // bind_watching_ says a playback session is on; bind_fullscreen_ says it
-  // has the screen to itself.
-  //
-  // Plays 'entry', first offering to resume where it was left off.
-  // 'resume': from where it was left, without asking (a Continue watching
-  // card); otherwise an item with a resume point asks.
+  // Plays 'entry'. With a resume point it asks first, unless 'resume'
+  // (a Continue watching card).
   void PlayEntry(const browse::Entry& entry, bool resume = false);
   // 'from_queue': the item comes from the play queue (next, previous,
   // auto-advance, repeat), and resolves through the queue's source rather
   // than whatever is being browsed now.
   void Launch(const browse::Entry& entry, int64_t start_seconds, bool from_queue = false);
   void CycleSubtitleTrack(int direction, bool toast = false);
-  // The playback controls: a row of buttons in the info bar (video) and on
-  // the now-playing card (audio). Select puts the focus on them: left and
-  // right then go along them, select presses one. Without the focus the
-  // keys steer playback directly (left, right, up and down seek).
+  // The playback controls (info bar, now-playing card). Select focuses
+  // them; without focus, the keys steer playback directly.
   enum class Control {
     Previous, PlayPause, Next, Stop, Audio, Subtitles, Shuffle, Repeat
   };
@@ -744,16 +642,17 @@ private:
   void CycleAudioTrack(int direction = +1);
   void HandleKeyWatch(Rml::Event& event, int key);
 
-  // --- Photo viewer (ui::PhotoViewer) --------------------------------------
+  // --- Photo viewer (app_photo.cpp, ui::PhotoViewer) ------------------------
   // 'photos' are the pictures to step through (the folder's, in display
   // order), 'index' the one to start at.
   void OpenPhotos(const browse::Listing& photos, int index, bool slideshow);
   void OnPhotosClosed(const std::string& id);
   void OpenPhotoMenu();
+  void HandleKeyPhotos(Rml::Event& event, int key);
   // The pictures of the folder on screen, and where 'entry' is among them.
   browse::Listing FolderPhotos(const browse::Entry& entry, int& index) const;
 
-  // --- Playback preferences ----------------------------------------------
+  // --- Playback preferences (app_queue.cpp) ---------------------------------
   enum class Repeat { Off, All, One, Count };
   Repeat repeat_ = Repeat::Off;
   bool shuffle_ = false;
@@ -774,18 +673,14 @@ private:
   bool input_trace_ = false;
   void SetInputTrace(bool on);
 
-  // --- Screensaver -------------------------------------------------------
+  // --- Screensaver (app.cpp) -----------------------------------------------
   // Dims the screen with a drifting clock after a while without input,
   // unless a video is playing.
   void UpdateScreensaver(double now);
 
-  // Scrolls a list so that a row (and a little around it) is in view.
-  // Only once the list is laid out with that row in it: the rows the data
-  // bindings make exist from the context update after the change, and a
-  // scroll before that is measured against the rows that were (a list
-  // left at its top, blank, when back returns to a long folder). Nor while
-  // the list is hidden (#shell under full-screen playback). Done: false
-  // means not yet, try again next frame.
+  // Scrolls a list so that a row (and a little around it) is in view, once
+  // the row exists: bound rows appear a context update after the change.
+  // Anything but Done means: try again next frame.
   enum class Scrolled { Done, Hidden, NotLaidOut };
   Scrolled EnsureRowVisible(const char* list_id, int index, float row_pitch);
   // The same for rows that are not all of one height: 'top' to 'bottom' is
@@ -799,13 +694,9 @@ private:
   // A notification in the corner; 'icon' is a glyph ("⭐", "⚠", ...).
   void ShowToast(const std::string& text, const char* icon = nullptr);
 
-  // --- Artwork -----------------------------------------------------------
-  // Entry::image is a URI: file:// (or a bare path) for local artwork,
-  // http(s):// for remote. RmlUi only loads textures through the file
-  // interface, so everything has to end up as a local path; artcache is
-  // where that happens, for every source alike.
-  // Returns the displayable path, or "" while a download is (or has been
-  // scheduled to be) fetched in the background, or if it failed.
+  // --- Artwork (app_art.cpp) ------------------------------------------------
+  // RmlUi loads images from files only: a URI (file://, http://) becomes a
+  // local path in artcache. "" while it downloads, or if that failed.
   // 'thumb': the small copy, for tiles and rows.
   std::string ImagePathFor(const std::string& uri, bool thumb = false);
   void ArtworkMain();             // an artwork thread
@@ -814,10 +705,7 @@ private:
   std::string ArtUri(const browse::Entry& entry) const;
   void UpdateBackdrop();          // fanart behind home/browse
   void RefreshImageBindings();     // re-resolve detail/now-playing artwork
-  // RmlUi keeps every image it has loaded as a texture until told to let
-  // it go, whether anything still shows it or not. Every path handed to
-  // the UI is noted here, and the ones nothing refers to any more are
-  // released (see app.cpp).
+  // Textures in use, so the unused can be released (app_art.cpp).
   void TrackTexture(const std::string& path);
   void ReleaseUnusedTextures(double now);
 
@@ -860,7 +748,7 @@ private:
   bool bind_browse_signin_ = false;
   bool bind_watching_ = false;     // a playback session is on
   bool bind_fullscreen_ = false;   // ... and has the screen (chrome hidden)
-  // --- Memory overlay (Settings > Diagnostics) ---------------------------
+  // --- Memory overlay (app.cpp; Settings > Diagnostics) ---------------------
   // A line in the corner with the libc heap and the flexible memory pool, to
   // watch for a leak while navigating. Off unless asked for; remembered.
   bool mem_overlay_ = false;
@@ -948,25 +836,7 @@ private:
   ui::TextDialog text_;          // search, names, text settings
   ui::PhotoViewer photos_;
 
-  bool bind_menu_open_ = false;
-  bool bind_menu_dialog_ = false;  // centered dialog rather than side blade
-  Rml::String bind_menu_title_;
-  // Under a dialog's title: "7:42 of 14:48 · 7:06 left" and how far that
-  // is, for the resume dialog; "" for none.
-  Rml::String bind_menu_meta_;
-  Rml::String bind_menu_progress_ = "0%"; // data-style-width; never empty
-  std::vector<MenuRow> menu_rows_;
-  int sel_menu_ = 0;
-  std::vector<MenuItem> menu_items_;
-  std::string menu_section_;       // heading the next entry added gets
-  std::vector<MenuButton> menu_buttons_;      // the bar along the bottom
-  std::vector<ControlRow> menu_button_rows_;  // ... as drawn
-  int sel_menu_button_ = 0;
-  bool bind_menu_on_buttons_ = false;  // the focus is on the bar, not a row
-  Rml::String bind_menu_button_label_; // the focused button's label
-  // A menu opened from another: back returns to that one (this reopens
-  // it) rather than closing them all.
-  std::function<void()> menu_parent_;
+  ui::OptionsMenu menu_;
   // A plugin's settings menu is up, over a folder of that plugin: what
   // the settings were when it opened. The folder is listed again when the
   // menu closes on other settings than these.
@@ -983,13 +853,7 @@ private:
   bool bind_home_shelves_ = false;     // focus is on the shelves
   // Settings: the tab is the place (its page shows), and the focus is down
   // in its list.
-  bool bind_settings_page_ = false;
-  bool bind_home_settings_ = false;
-  std::vector<SettingItem> setting_items_;
-  std::vector<SettingRow> setting_rows_;
-  int sel_setting_ = 0;
-  Rml::String bind_setting_title_;    // the focused one, beside the list
-  Rml::String bind_setting_about_;
+  ui::SettingsPage settings_;
   Rml::String bind_hero_icon_;
   Rml::String bind_hero_title_;
   Rml::String bind_hero_detail_;
@@ -1030,11 +894,8 @@ private:
   std::vector<int> shelf_card_sel_;    // remembered column per shelf
 
   std::vector<EntryRow> entry_rows_;
-  // The rows the document has: those around the selection. A folder of a
-  // thousand entries as a thousand rows is a thousand rows to lay out and
-  // draw every frame, which a console does at a few frames a second; the
-  // rows above and below the window are stood in for by two spacers of
-  // their height, so scrolling and the scroll bar are as before.
+  // Only the rows around the selection exist (a console draws a thousand
+  // rows slowly); spacers stand in for the rest, so scrolling looks the same.
   std::vector<EntryRow> window_rows_;
   int window_first_ = 0;
   int window_mode_ = -1;              // ViewMode the window was made for
@@ -1067,26 +928,20 @@ private:
   std::vector<BrowseLevel> path_;      // root first
   browse::Entry playing_;              // item in the player right now
 
-  // What playback moves through (next, previous, auto-advance): the folder
-  // an item was started from, as it was listed then, and the source it
-  // resolves through. Copied, because the menus may be anywhere else by
-  // the time the next item is due.
+  // What next / previous / auto-advance move through: the folder an item
+  // was started from, copied, as the menus may be elsewhere by then.
   struct PlayQueue {
     browse::SourcePtr source;
     std::string id;              // the folder's id; "" for a single item
     browse::Listing entries;
-    // A folder the source lists a page at a time (BrowseLevel::next): its
-    // next page, and what was searched for (from where) when it is a list
-    // of search results. Playback that runs out of it fetches that page
-    // and plays on into it (see QueueLoadMore).
+    // A paged folder (BrowseLevel::next): its next page, fetched when
+    // playback runs out of it (QueueLoadMore).
     std::string next, query, folder;
   };
   // The folder 'level' as a play queue.
   PlayQueue QueueOf(const BrowseLevel& level) const;
-  // Fetches the queue's next page and adds it on (and to the list, when
-  // that folder is on screen). 'advance': then plays on into it, as the
-  // queue ran out (at the end of an item, or on next); otherwise it is
-  // fetched ahead, while the last item listed plays.
+  // Fetches the queue's next page. 'advance': plays on into it; otherwise
+  // it is fetched ahead, while the last item plays.
   void QueueLoadMore(bool advance);
   void DropQueueMore(); // gives up on the page on its way
   uint32_t queue_more_request_ = 0;    // the page on its way, or 0
@@ -1107,11 +962,8 @@ private:
   std::vector<browse::SourcePtr> discovered_;   // from the providers
   uint64_t library_seen_ = 0;          // generation the UI reflects
 
-  // Where an item was started from, in the browse view: the source on
-  // screen (its key) and the folders down to the one it is in, so that
-  // Continue watching resumes it there, with that folder as the queue and
-  // back leading where it led (see ResumeInPlace). Empty for an item
-  // started from Home, or from results of a search.
+  // Where an item was started from (source and folders), so Continue
+  // watching resumes it there (ResumeInPlace). Empty from Home or a search.
   std::string launch_place_source_, playing_place_source_;
   std::vector<library::PlaceLevel> launch_place_, playing_place_;
   // The item playing, as the library knows it; 'identified': it does (a
@@ -1143,11 +995,8 @@ private:
   std::mutex replies_mutex_;
   std::deque<std::function<void()>> replies_;
 
-  // Artwork. The cache itself is artcache. Downloads and thumbnailing run
-  // on a thread of their own, so a wall of posters never holds up a
-  // browse, and newest request first, so what is on screen now comes
-  // before what was scrolled past. image_inflight_ (main thread) is what
-  // has been asked for, so the UI asks once.
+  // Artwork downloads and thumbnails run on their own thread, newest first
+  // (what is on screen now). image_inflight_: asked for already.
   std::set<std::string> image_inflight_;
   bool image_refresh_pending_ = false;
   bool art_scan_pending_ = false;     // UpdateVisibleArt() has work
@@ -1169,10 +1018,8 @@ private:
   // launch_request_ no longer matches the result that comes back.
   uint32_t launch_seq_ = 0;         // ever-increasing ticket source
   uint32_t launch_request_ = 0;     // ticket we are waiting for; 0 = idle
-  // The ticket of the launch that last asked the player to open (playback
-  // lane). An abandoned launch that opened anyway is stopped only while it
-  // is still the last to have opened: a launch after it, on the same lane,
-  // has opened its own item by then, and that one must not be stopped.
+  // The launch that last opened the player. An abandoned launch that
+  // opened anyway is stopped only if it is still the last.
   std::atomic<uint32_t> opened_launch_{0};
   net::CancelToken launch_cancel_;  // gives up on its resolve()
   browse::Entry launch_entry_;      // item being opened
@@ -1186,8 +1033,6 @@ private:
   bool bind_seekbar_visible_ = false; // the top bar
   double seekbar_deadline_ = 0.0;
   bool scroll_entries_pending_ = false;
-  bool scroll_menu_pending_ = false;
-  bool scroll_settings_pending_ = false;
   bool scroll_rows_pending_ = false;    // Home's rows, onto the focus
   // Home's focus belongs on its rows (it goes back there with Home),
   // unless it was taken up to the tabs. At the start it is on the tabs,

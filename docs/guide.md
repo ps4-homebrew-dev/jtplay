@@ -77,15 +77,10 @@ A large banner at the top shows the card in focus.
 **Favorites** shows what you saved. See [Favorites](#favorites).
 
 **Sources** lists everything there is to play: local storage, network
-servers and plugins, the ones you use most first.
-
-- The list from last time shows at once. Sources are looked for again in
-  the background.
-- A source that isn't found says so. Its options menu can forget it.
-- **Refresh** (options menu, or square) looks for all sources again.
-  Servers that come and go on the network are noticed by themselves.
-- **Search** (options menu) searches everything at once: your library
-  first, then every source that can search.
+servers and plugins, the ones you use most first. The list from last time
+shows at once while sources are looked for again in the background; square
+looks again now. A source that isn't found can be forgotten in its options
+menu. **Search** here searches everything at once.
 
 ## Browsing
 
@@ -99,17 +94,12 @@ its choice.
   before "Episode 10".
 - **Long folders load in pages.** The list then ends in **Load more**;
   moving onto it loads the next page.
-- **Sources reopen where you left them**, in the same folder, on the same
-  item.
-- **A folder with only one folder in it** is skipped over, on the way in
-  and out.
-- **Previews:** rest on a folder from local storage or a server and the info
-  panel lists what is in it.
-- **Artwork** carries a small badge saying what it is: video, music or a
-  picture.
-- **Waiting** always shows as dots by the clock. Back gives up on a folder
-  that is still loading.
-- **A folder that fails** says why. Select tries again.
+- **Sources reopen where you left them.** A folder holding only one
+  folder is skipped over.
+- **The info panel** lists what is in the folder in focus.
+- **Artwork** carries a small badge: video, music or picture.
+- **Waiting** shows as dots by the clock; back gives up. A folder that
+  fails says why; select tries again.
 
 ## The options menu
 
@@ -119,7 +109,8 @@ focus. Its sections always come in this order:
 1. **The item**: play from beginning, mark as watched.
 2. **Favorites**: add, move, rename, remove.
 3. **Find**: save this search, clear the filter.
-4. **Folder**: play all, shuffle all, slideshow, load more.
+4. **Folder**: play all, shuffle all, slideshow (from the picture in
+   focus), load more.
 5. **View**: sort by, order, display as.
 6. **Plugin**: the settings of the plugin this is from.
 
@@ -160,14 +151,10 @@ Press triangle to add anything (a file, a folder, a whole source) to
 Favorites. Press it again to remove it. A saved folder is a shortcut: it
 works while its source is there.
 
-Triangle opens the **folder picker**, so you can sort favorites into
-folders of your own:
-
-- Select goes into a folder, back comes out.
-- **New folder**, **Cancel** and **OK** are at the bottom. OK saves into
-  the folder on screen.
-- It opens where the last favorite went, on OK: saving another there is
-  triangle, then select.
+Triangle opens the **folder picker**, to sort favorites into folders of
+your own. Select goes into a folder, back comes out, **OK** saves into the
+folder on screen. It opens where the last favorite went, so saving another
+there is triangle, then select.
 
 In the options menu, the Favorites section offers:
 
@@ -208,18 +195,11 @@ Playback starts full screen.
   Select plays the next one now; back cancels it.
 - **An item that fails to open** is skipped.
 
-**The bar** along the bottom shows the title, the time and the timeline.
-Below them are the **controls**: previous, play / pause, next, stop,
-audio track, subtitles, shuffle and repeat.
-
-- Select puts the focus on the controls. Left and right move along them;
-  select presses one. Back takes the focus off again.
-- Without the focus, the keys steer playback: left and right seek, up and
-  down jump 5 minutes.
-- The bar hides 5 seconds after the last key, unless you opened it with
-  select.
-- Chapters show as notches on the timeline. L1 / R1 skip between them.
-- Live streams say LIVE and have no timeline.
+**The bar** along the bottom shows the title, the timeline (chapters as
+notches; LIVE for live streams) and the **controls**: previous, play /
+pause, next, stop, audio, subtitles, shuffle, repeat. Select puts the focus
+on them; back takes it off. Without it, left and right seek. The bar hides
+5 seconds after the last key, unless select opened it.
 
 **Music** shows a card with cover art, title and what plays next, over a
 moving visualizer.
@@ -237,8 +217,7 @@ Pictures open full screen.
   seconds per picture, the transition (pan and zoom, cross-fade, none),
   and shuffle.
 
-Photos are turned upright by themselves, and large camera files are
-shrunk in the background so they open quickly.
+Photos turn upright by themselves; large camera files open quickly.
 
 ## Settings
 

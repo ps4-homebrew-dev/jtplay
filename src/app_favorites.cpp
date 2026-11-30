@@ -109,3 +109,181 @@ std::string App::FavoriteFolderName(const std::string& folder) const {
   return folder.empty() ? std::string("Favorites")
                         : library_.FindFavoriteFolder(folder, f) ? f.name : std::string();
 }
+
+// ---------------------------------------------------------------------------
+// Folders of favorites (the Favorites tab)
+// ---------------------------------------------------------------------------
+
+bool App::SavedSearchRef(library::Ref& ref) const {
+  const BrowseLevel* level = path_.empty() ? nullptr : &path_.back();
+  if (!level || level->query.empty() || !current_source_)
+    return false;
+  std::string key = current_source_->Key(), folder = level->folder;
+  if (current_source_ == favorites_source_) {
+    // Searched from below a favorite: against the source it is from.
+    std::string inner, query;
+    if (!library::DecodeId(level->folder, key, inner))
+      return false;
+    folder = library::ParseSavedSearchId(inner, folder, query) ? folder : inner;
+  } else if (current_source_ == sources_source_ || current_source_ == continue_source_) {
+    return false;
+  }
+  const browse::SourcePtr source = registry_.Find(key);
+  if (!source)
+    return false;
+  // Where it was searched from, by the name it has on screen.
+  std::string scope = source->Name();
+  for (const BrowseLevel& l : path_)
+    if (l.id == level->folder && &l != level && !l.id.empty() && l.id != source->RootId())
+      scope = l.name;
+  ref = library::Ref();
+  ref.source_key = key;
+  ref.source_name = source->Name();
+  ref.entry.id = library::SavedSearchId(folder, level->query);
+  ref.entry.type = browse::Entry::Type::Folder;
+  ref.entry.name = level->query;
+  ref.entry.description = "Search in " + scope;
+  return true;
+}
+
+bool App::InFavoritesTree() const {
+  if (view_ != View::Browse || current_source_ != favorites_source_ || path_.empty())
+    return false;
+  const BrowseLevel& level = path_.back();
+  std::string folder;
+  return level.query.empty() && level.error.empty() &&
+         (level.id.empty() || library::FavoriteFolderFromEntryId(level.id, folder));
+}
+
+std::string App::CurrentFavoritesFolder() const {
+  std::string folder;
+  if (InFavoritesTree())
+    library::FavoriteFolderFromEntryId(path_.back().id, folder);
+  return folder;
+}
+
+void App::RefreshFavoritesLevel(const std::string& select) {
+  if (!InFavoritesTree())
+    return;
+  // Listed here and now: it is the library, and quick.
+  browse::Listing listing;
+  std::string error;
+  while (!favorites_source_->Browse(path_.back().id, listing, error)) {
+    // Deleted (from inside it, or one above it): the one above it, then.
+    if (path_.size() <= 1)
+      return;
+    path_.pop_back();
+    listing.clear();
+  }
+  BrowseLevel& level = *CurrentLevel();
+  // The same as listed (the library changed elsewhere: progress, every few
+  // seconds while something plays): the rows say so, and nothing moves.
+  auto same = [&listing](const browse::Listing& was) {
+    if (was.size() != listing.size())
+      return false;
+    for (size_t i = 0; i < was.size(); i++)
+      if (was[i].id != listing[i].id || was[i].name != listing[i].name ||
+          was[i].description != listing[i].description || was[i].image != listing[i].image)
+        return false;
+    return true;
+  };
+  // (A folder renamed is named anew in the path, too.)
+  std::string folder;
+  library::FavoriteFolder f;
+  if (library::FavoriteFolderFromEntryId(level.id, folder) &&
+      library_.FindFavoriteFolder(folder, f) && level.name != f.name) {
+    level.name = f.name;
+    RebuildCrumb();
+  }
+  if (select.empty() && same(level.raw)) {
+    RebuildEntryRows();
+    RebuildDetail();
+    scroll_entries_pending_ = true;
+    return;
+  }
+  std::string keep = select;
+  if (keep.empty())
+    if (const browse::Entry* e = SelectedEntry())
+      keep = e->id;
+  const int was = sel_entry_;
+  level.raw = std::move(listing);
+  level.selection = -1;
+  SortLevel(level);
+  level.selection = std::clamp(was, 0, std::max(0, (int)level.entries.size() - 1));
+  for (size_t i = 0; i < level.entries.size() && !keep.empty(); i++) {
+    if (level.entries[i].id == keep) {
+      level.selection = (int)i;
+      break;
+    }
+  }
+  sel_entry_ = level.selection;
+  RebuildEntryRows();
+  RebuildCrumb();
+  RebuildDetail();
+  scroll_entries_pending_ = true;
+}
+
+void App::NewFavoritesFolder() {
+  const std::string parent = CurrentFavoritesFolder();
+  OpenTextEntry("New folder", std::string(), kFolderNameMaxLength, false,
+                [this, parent](const std::string& name) {
+    const std::string id = library_.AddFavoriteFolder(parent, name);
+    if (id.empty())
+      return;
+    SaveLibrary();
+    if (CurrentFavoritesFolder() == parent)
+      RefreshFavoritesLevel(library::FavoriteFolderEntryId(id));
+  });
+}
+
+void App::AddFavoriteFolderActions(const browse::Entry& entry,
+                                   const std::function<void()>& before_delete) {
+  std::string folder;
+  library::FavoriteFolder f;
+  if (!library::FavoriteFolderFromEntryId(entry.id, folder) ||
+      !library_.FindFavoriteFolder(folder, f))
+    return;
+  menu_.Add({"Move\u2026", nullptr, [this, f](int) { PickFolderToMove(f.id); }});
+  menu_.Add({"Rename\u2026", nullptr, [this, f](int) {
+    OpenTextEntry("Rename folder", f.name, kFolderNameMaxLength, false,
+                  [this, f](const std::string& name) {
+      if (library_.RenameFavoriteFolder(f.id, name))
+        SaveLibrary();
+    });
+  }});
+  if (before_delete)
+    before_delete();
+  menu_.Add({"Delete", nullptr,
+               [this, id = f.id](int) { ConfirmDeleteFavoriteFolder(id); }});
+}
+
+void App::ConfirmDeleteFavoriteFolder(const std::string& folder) {
+  library::FavoriteFolder f;
+  if (!library_.FindFavoriteFolder(folder, f))
+    return;
+  size_t favorites = 0, folders = 0;
+  library_.FavoriteFolderContents(folder, favorites, folders);
+  auto remove = [this, f] {
+    library_.DeleteFavoriteFolder(f.id);
+    SaveLibrary();
+    ShowToast("Deleted \u201c" + f.name + "\u201d", icon::kFavoriteFolder);
+  };
+  if (favorites == 0 && folders == 0) {
+    remove();
+    return;
+  }
+  // What goes with it, in words: "3 favorites and 1 folder".
+  auto count = [](size_t n, const char* one, const char* many) {
+    return std::to_string(n) + " " + (n == 1 ? one : many);
+  };
+  std::string what;
+  if (favorites > 0)
+    what = count(favorites, "favorite", "favorites");
+  if (folders > 0)
+    what += (what.empty() ? "" : " and ") + count(folders, "folder", "folders");
+  menu_.Start("Delete \u201c" + f.name + "\u201d?");
+  menu_.Add({"Delete", nullptr, [remove](int) { remove(); }});
+  menu_.Add({"Cancel", nullptr, [](int) {}});
+  // On Cancel: a stray press of select changes nothing.
+  menu_.ShowDialog(1, "The " + what + " in it will be removed from your favorites too.");
+}

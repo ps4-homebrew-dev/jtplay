@@ -4,6 +4,7 @@
 #ifndef APP_INTERNAL_H
 #define APP_INTERNAL_H
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -90,6 +91,41 @@ inline constexpr int kDiscoveryWaitMs = 2500;
 inline constexpr int kSmbDiscoveryWaitMs = 1500;
 
 // Seconds since startup, from RmlUi's system interface.
+// Index after moving 'delta' rows in a list of 'count': single steps wrap
+// around the ends (down on the last row lands on the first, and back),
+// bigger jumps stop at them.
+inline int StepIndex(int index, int delta, int count) {
+  if (count <= 0)
+    return 0;
+  if (delta == 1 || delta == -1)
+    return (index + delta + count) % count;
+  return std::clamp(index + delta, 0, count - 1);
+}
+
+// The next choice of 'count' on from 'index': back for d < 0, else on
+// (select steps on too); round at either end.
+inline int StepChoice(int index, int d, int count) {
+  return (index + (d < 0 ? count - 1 : 1)) % count;
+}
+
+// "Name", for a SortMode.
+inline const char* SortModeName(int mode) {
+  static const char* const kNames[] = {"Default", "Name", "Date", "Size"};
+  return kNames[mode];
+}
+
+using Group = browse::Source::Group;
+inline constexpr Group kGroups[] = {Group::Local, Group::Plugin, Group::Network};
+
+// A group's icon, in a toast while one of its sources is looked for.
+inline const char* GroupIcon(Group group) {
+  switch (group) {
+  case Group::Local:   return icon::kDrive;
+  case Group::Network: return icon::kServer;
+  default:             return icon::kPlugin;
+  }
+}
+
 inline double Now() {
   Rml::SystemInterface* sys = Rml::GetSystemInterface();
   return sys ? sys->GetElapsedTime() : 0.0;
