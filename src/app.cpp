@@ -21,6 +21,9 @@
 #include "browse/dlna_source.h"
 #include "browse/fs_source.h"
 #include "browse/js_source.h"
+#ifdef JTPLAY_SMB
+#include "browse/smb_source.h"
+#endif
 #include "gamepad.h"
 #include "icons.h"
 #include "util/atomic_file.h"
@@ -90,6 +93,10 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
 
   providers_.push_back(std::make_unique<browse::FsProvider>());
   providers_.push_back(std::make_unique<browse::DlnaProvider>(kDiscoveryWaitMs));
+#ifdef JTPLAY_SMB
+  // SMB servers that announce themselves over mDNS (browse/smb_source.h).
+  providers_.push_back(std::make_unique<browse::SmbProvider>(kSmbDiscoveryWaitMs));
+#endif
 
   // Plugins: the bundled scripts, then the user's own. They are only named
   // here; the scripts are read and run by the first search of their group,

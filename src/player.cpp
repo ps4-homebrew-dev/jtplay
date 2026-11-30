@@ -23,6 +23,9 @@
 
 #include "net/cancel.h"
 #include "net/http_client.h"
+#ifdef JTPLAY_SMB
+#include "smb/smb.h"
+#endif
 
 namespace {
 
@@ -422,6 +425,11 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
     }
   }
 
+#ifdef JTPLAY_SMB
+  // Playing from SMB: mpv reads "smb2://" addresses through libsmb2.
+  if (!smb::AddMpvProtocol(mpv_))
+    std::fprintf(stderr, "smb: mpv would not take the smb2 protocol; SMB files will not play\n");
+#endif
   int rc = mpv_initialize(mpv_);
   if (rc < 0) {
     error = std::string("mpv_initialize: ") + mpv_error_string(rc);

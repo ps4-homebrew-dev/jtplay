@@ -630,7 +630,7 @@ void App::RebuildDetail() {
 
   // A folder: what is in it, once the focus has rested on it a moment.
   // Only where listing is quick and can run beside the browse itself:
-  // drives and media servers (a plugin's script runs one call at a time,
+  // drives, media servers and SMB shares (a plugin's script runs one call at a time,
   // so a preview would hold up opening the folder).
   preview_key_.clear();
   preview_at_ = 0.0;
@@ -638,7 +638,8 @@ void App::RebuildDetail() {
     std::string key, id;
     if (!library::DecodeId(e->id, key, id))
       key = current_source_->Key();
-    if (key.compare(0, 3, "fs:") == 0 || key.compare(0, 5, "dlna:") == 0) {
+    if (key.compare(0, 3, "fs:") == 0 || key.compare(0, 5, "dlna:") == 0 ||
+        key.compare(0, 4, "smb:") == 0) {
       preview_key_ = current_source_->Key() + '\n' + e->id;
       if (!previews_.count(preview_key_))
         preview_at_ = Now() + kPreviewDelaySec;

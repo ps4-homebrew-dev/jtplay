@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 project(jtplay VERSION 1.1.0 LANGUAGES C CXX)
 
 option(JTPLAY_WERROR "Treat compiler warnings as errors" ON)
+option(JTPLAY_SMB "SMB servers as media sources (libsmb2 and libmicrodns; left out if not found)" ON)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,6 +71,20 @@ target_compile_options(jtplay PRIVATE -Wall)
 if(JTPLAY_WERROR)
     target_compile_options(jtplay PRIVATE -Werror)
 endif()
+# SMB: libsmb2 6 or later (its share listing changed shape before that) and
+# libmicrodns, both in pacbrew. Without them the app is built without SMB.
+set(JTPLAY_HAVE_SMB OFF)
+if(JTPLAY_SMB)
+    pkg_check_modules(SMB2 IMPORTED_TARGET libsmb2>=6)
+    pkg_check_modules(MICRODNS IMPORTED_TARGET microdns)
+    if(SMB2_FOUND AND MICRODNS_FOUND)
+        set(JTPLAY_HAVE_SMB ON)
+        target_sources(jtplay PRIVATE src/smb/smb.cpp src/browse/smb_source.cpp)
+        target_compile_definitions(jtplay PRIVATE JTPLAY_SMB=1)
+        target_link_libraries(jtplay PRIVATE PkgConfig::SMB2 PkgConfig::MICRODNS)
+    endif()
+endif()
+message(STATUS "SMB support: ${JTPLAY_HAVE_SMB}")
 target_compile_definitions(jtplay PRIVATE JTPLAY_VERSION="${PROJECT_VERSION}"
                            JTPLAY_BUILD_EPOCH=${JTPLAY_BUILD_EPOCH})
 # Antialiasing of the UI's edges (rounded corners, curves): the renderer's

@@ -463,6 +463,27 @@ If the build's libcurl has no default CA bundle, point it at one with the
 `SSL_CERT_FILE` (or `CURL_CA_BUNDLE`) environment variable, otherwise https
 requests fail with a certificate error.
 
+## SMB shares
+
+SMB servers (Windows file sharing, as Samba, most NAS and macOS speak it)
+are found by themselves, the same way media servers are: one that
+announces itself on the network (mDNS, `_smb._tcp`) shows among the
+network servers under its own name, with nothing to set up. Its shares are
+its top folders; in them it lists, plays and shows pictures like a drive,
+and a folder's `cover.jpg` (`folder.jpg`, ...) is the art of the tracks
+beside it.
+
+Things to know:
+
+- Shares are read as a guest. A share that needs a user name and password
+  says it cannot be opened; let guests read it (in Samba, `guest ok = yes`)
+  to watch from it.
+- A server is found only if it announces itself. Samba does with Avahi
+  running, Synology, QNAP and TrueNAS do by default, macOS does with File
+  Sharing on; Windows does not, so its shares are not found.
+- A picture is read whole before it is shown; one over 24 MiB is not shown.
+- A server that stops answering is waited for 15 seconds at most.
+
 ## Playback engine
 
 Playback is libmpv's: mpv opens the URL, decodes and plays the audio, and

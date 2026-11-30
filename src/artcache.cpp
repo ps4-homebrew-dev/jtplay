@@ -24,6 +24,9 @@
 
 #include "artcache.h"
 #include "net/http_client.h"
+#ifdef JTPLAY_SMB
+#include "smb/smb.h"
+#endif
 #include "util/image_size.h"
 
 
@@ -36,6 +39,9 @@ namespace {
 // Artwork is decoration; nothing here is worth a long stall on the worker
 // thread or a large allocation on a console with no swap.
 constexpr size_t kMaxImageBytes = 12u << 20;
+// From an SMB share, where a folder of camera originals is the usual case:
+// read whole into memory, so not without a limit either.
+constexpr size_t kMaxSmbImageBytes = 24u << 20;
 constexpr long kStallTimeoutMs = 15000; // no data for this long: give up
 // Artwork downloads say who is asking (see Fetch).
 constexpr const char* kUserAgent =
@@ -120,6 +126,18 @@ bool LocalPath(const std::string& uri, std::string& out) {
     out = uri;
     return true;
   }
+  return false;
+}
+
+// Whether Fetch() can get 'uri': from a web server or, where it is built in,
+// an SMB share.
+bool Downloadable(const std::string& uri) {
+  if (uri.compare(0, 7, "http://") == 0 || uri.compare(0, 8, "https://") == 0)
+    return true;
+#ifdef JTPLAY_SMB
+  if (uri.compare(0, 7, "smb2://") == 0)
+    return true;
+#endif
   return false;
 }
 
@@ -275,7 +293,7 @@ Status Lookup(const std::string& uri, std::string& path) {
   if (LocalPath(uri, path))
     return Status::Ready;
 
-  if (uri.compare(0, 7, "http://") != 0 && uri.compare(0, 8, "https://") != 0)
+  if (!Downloadable(uri))
     return Status::Failed; // nothing else can be downloaded
 
   std::lock_guard<std::mutex> lock(g_mutex);
@@ -549,32 +567,44 @@ std::string Fetch(const std::string& uri) {
   if (dir.empty())
     return {};
 
-  // A client per artwork thread, for the life of the thread: it keeps its
-  // connections and TLS sessions warm across a listing (HttpClient is not
-  // for sharing between threads).
-  thread_local net::HttpClient client;
+  std::string body; // what came; empty on any failure
+#ifdef JTPLAY_SMB
+  if (uri.compare(0, 7, "smb2://") == 0) {
+    std::string error;
+    if (!smb::ReadFile(uri, kMaxSmbImageBytes, body, error))
+      body.clear();
+  } else
+#endif
+  {
+    // A client per artwork thread, for the life of the thread: it keeps its
+    // connections and TLS sessions warm across a listing (HttpClient is not
+    // for sharing between threads).
+    thread_local net::HttpClient client;
 
-  net::HttpClient::Request req;
-  req.url = uri;
-  req.headers = net::PrefixHeaders(uri); // what the plugin said the server wants
-  // Who is asking, unless that says: some image hosts (Wikimedia's) turn
-  // away a request that names only a program. Only here: what plugins
-  // fetch keeps the plain name, as the services they talk to may serve
-  // another stream to another client (Pluto TV's ads went out of step).
-  bool named = false;
-  for (const auto& header : req.headers)
-    named = named || !::strcasecmp(header.first.c_str(), "User-Agent");
-  if (!named)
-    req.headers.emplace_back("User-Agent", kUserAgent);
-  req.stall_timeout_ms = kStallTimeoutMs;
-  req.max_bytes = kMaxImageBytes;
+    net::HttpClient::Request req;
+    req.url = uri;
+    req.headers = net::PrefixHeaders(uri); // what the plugin said the server wants
+    // Who is asking, unless that says: some image hosts (Wikimedia's) turn
+    // away a request that names only a program. Only here: what plugins
+    // fetch keeps the plain name, as the services they talk to may serve
+    // another stream to another client (Pluto TV's ads went out of step).
+    bool named = false;
+    for (const auto& header : req.headers)
+      named = named || !::strcasecmp(header.first.c_str(), "User-Agent");
+    if (!named)
+      req.headers.emplace_back("User-Agent", kUserAgent);
+    req.stall_timeout_ms = kStallTimeoutMs;
+    req.max_bytes = kMaxImageBytes;
 
-  net::HttpClient::Response res;
-  std::string error;
+    net::HttpClient::Response res;
+    std::string error;
+    if (client.Perform(req, res, error) && res.status == 200)
+      body = std::move(res.body);
+  }
 
   std::string full; // stays empty on any failure
-  if (client.Perform(req, res, error) && res.status == 200 && !res.body.empty()) {
-    if (const char* ext = SniffImageExt(res.body)) {
+  if (!body.empty()) {
+    if (const char* ext = SniffImageExt(body)) {
       const std::string name = "art-" + HashKey(uri) + "." + ext;
       const std::string final_path = dir + "/" + name;
 
@@ -583,7 +613,7 @@ std::string Fetch(const std::string& uri) {
       const std::string tmp_path = final_path + TempSuffix();
       bool ok = false;
       if (FILE* f = std::fopen(tmp_path.c_str(), "wb")) {
-        ok = std::fwrite(res.body.data(), 1, res.body.size(), f) == res.body.size();
+        ok = std::fwrite(body.data(), 1, body.size(), f) == body.size();
         ok = (std::fclose(f) == 0) && ok;
       }
       if (ok && ::rename(tmp_path.c_str(), final_path.c_str()) == 0)

@@ -76,11 +76,12 @@ const char* GroupIcon(Group group) {
 
 // The group a source belongs to, from its key alone, so a server that is
 // offline right now is still looked for in the right place. Follows the
-// Key() of FsSource ("fs:"), DlnaSource ("dlna:") and JsSource ("js:").
+// Key() of FsSource ("fs:"), DlnaSource ("dlna:"), SmbSource ("smb:") and
+// JsSource ("js:").
 Group GroupOfKey(const std::string& key) {
   if (key.compare(0, 3, "fs:") == 0)
     return Group::Local;
-  if (key.compare(0, 5, "dlna:") == 0)
+  if (key.compare(0, 5, "dlna:") == 0 || key.compare(0, 4, "smb:") == 0)
     return Group::Network;
   return Group::Plugin;
 }

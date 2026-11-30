@@ -12,6 +12,8 @@ plugins, in the spirit of Kodi.
 - **Local storage**: USB drives, extended storage and `/data` on a console
   (the home folder on a PC), and the whole filesystem.
 - **UPnP/DLNA servers** on your network: MiniDLNA, Jellyfin, Plex, ...
+- **SMB shares** of servers that announce themselves (Samba, a NAS, a
+  Mac), found by themselves and read as a guest.
 - **Plugins** (JavaScript), bundled:
   - *Internet Radio* (radio-browser.info), *SomaFM*, *Sveriges Radio*
   - *Podcasts*: the Apple Podcasts charts, and search for any show
@@ -114,6 +116,8 @@ says how to get one onto the console.
 
 Besides SDL2 (and SDL2_image), RmlUi 6.2 or later, libmpv and tinyxml2, the
 build needs [QuickJS](https://bellard.org/quickjs/), libcurl and OpenSSL.
+SMB servers as sources need libsmb2 (6 or later) and libmicrodns, both in
+pacbrew; without them CMake says "SMB support: OFF" and builds the rest.
 On a PC:
 
     cmake -S . -B build && cmake --build build

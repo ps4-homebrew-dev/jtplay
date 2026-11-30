@@ -87,6 +87,9 @@ inline constexpr double kHoldStopSec = 0.6;
 inline constexpr double kHoldShowSec = 0.15;
 inline constexpr double kScreensaverMoveSec = 20.0;
 inline constexpr int kDiscoveryWaitMs = 2500;
+// SMB servers answer an mDNS query within milliseconds; this is waited on
+// after the DLNA search, in the same scan of the network group.
+inline constexpr int kSmbDiscoveryWaitMs = 1500;
 
 // Seconds since startup, from RmlUi's system interface.
 inline double Now() {
