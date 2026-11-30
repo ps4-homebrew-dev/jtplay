@@ -269,6 +269,14 @@ JsSource::~JsSource() {
 
 // By the plugin's file name and the source's id: neither is shown, so
 // neither changes when a plugin renames or translates what it is called.
+std::string PluginIdOfKey(const std::string& key) {
+  // A plugin id is a file name: it has no '/'.
+  if (key.compare(0, 3, "js:") != 0)
+    return {};
+  const size_t slash = key.find('/', 3);
+  return slash == std::string::npos ? std::string() : key.substr(3, slash - 3);
+}
+
 std::string JsSource::Key() const {
   return "js:" + plugin_->Id() + "/" + id_;
 }

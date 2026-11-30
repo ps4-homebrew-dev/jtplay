@@ -15,9 +15,6 @@
 #include "gamepad.h"
 #include "browse/js_source.h"
 #include "browse/natural_sort.h"
-#ifdef JTPLAY_SMB
-#include "browse/smb_source.h"
-#endif
 #include "icons.h"
 
 using namespace appdetail;
@@ -638,18 +635,16 @@ void App::RebuildDetail() {
     model_.DirtyVariable("detail_props");
   }
 
-  // A folder: what is in it, once the focus has rested on it a moment.
-  // Only where listing is quick and can run beside the browse itself:
-  // drives, media servers and SMB shares (a plugin's script runs one call at a time,
-  // so a preview would hold up opening the folder).
+  // A folder: what is in it, once the focus has rested on it a moment,
+  // where its source lists quickly (Source::QuickToList).
   preview_key_.clear();
   preview_at_ = 0.0;
   if (e && e->IsFolder() && current_source_ && view_ == View::Browse) {
     std::string key, id;
     if (!library::DecodeId(e->id, key, id))
       key = current_source_->Key();
-    if (key.compare(0, 3, "fs:") == 0 || key.compare(0, 5, "dlna:") == 0 ||
-        key.compare(0, 4, "smb:") == 0) {
+    const browse::SourcePtr source = registry_.Find(key);
+    if (source && source->QuickToList()) {
       preview_key_ = current_source_->Key() + '\n' + e->id;
       if (!previews_.count(preview_key_))
         preview_at_ = Now() + kPreviewDelaySec;
@@ -1726,14 +1721,9 @@ void App::ConfirmDeleteFavoriteFolder(const std::string& folder) {
 std::shared_ptr<browse::JsPlugin> App::PluginOf(const std::string& source_key) const {
   if (!js_provider_)
     return nullptr;
-  // A plugin's sources are keyed "js:<plugin id>/<source id>" (see
-  // JsSource::Key). A plugin id is a file name: it has no '/'.
-  if (source_key.compare(0, 3, "js:") != 0)
+  const std::string id = browse::PluginIdOfKey(source_key);
+  if (id.empty())
     return nullptr;
-  const size_t slash = source_key.find('/', 3);
-  if (slash == std::string::npos)
-    return nullptr;
-  const std::string id = source_key.substr(3, slash - 3);
   for (const browse::JsPluginPtr& plugin : js_provider_->Plugins())
     if (plugin->Id() == id)
       return plugin;
@@ -2443,74 +2433,4 @@ void App::RequestSearch(const std::string& query) {
       scroll_entries_pending_ = true;
     });
   });
-}
-
-// ---------------------------------------------------------------------------
-// SMB sign-ins
-// ---------------------------------------------------------------------------
-//
-// An SMB share is read as a guest until its server is given a user name and
-// password: asked for as soon as a folder fails for want of one, and again
-// on select there after Cancel. Kept by the server's host name in the
-// settings file.
-
-namespace {
-
-#ifdef JTPLAY_SMB
-const browse::SmbSource* AsSmb(const browse::SourcePtr& source) {
-  return dynamic_cast<const browse::SmbSource*>(source.get());
-}
-#endif
-
-} // namespace
-
-bool App::SmbSignInError(const std::string& error) const {
-#ifdef JTPLAY_SMB
-  return AsSmb(current_source_) && smb::IsSignInError(error);
-#else
-  (void)error;
-  return false;
-#endif
-}
-
-bool App::SmbSignInWanted() {
-  const BrowseLevel* level = CurrentLevel();
-  return level && SmbSignInError(level->error);
-}
-
-void App::SetSmbSignIn(const std::string& host, const std::string& user,
-                       const std::string& password) {
-  if (user.empty())
-    smb_sign_ins_.erase(host);
-  else
-    smb_sign_ins_[host] = {user, password};
-#ifdef JTPLAY_SMB
-  smb::SetCredentials(host, {user, password});
-#endif
-  SaveSettings();
-}
-
-void App::PromptSmbSignIn(const browse::SourcePtr& source, std::function<void()> then) {
-#ifdef JTPLAY_SMB
-  const browse::SmbSource* smb = AsSmb(source);
-  if (!smb)
-    return;
-  const std::string host = smb->Host();
-  const auto known = smb_sign_ins_.find(host);
-  const std::string user = known == smb_sign_ins_.end() ? std::string() : known->second.first;
-  // Asked for again after a refusal: why, above the fields.
-  const BrowseLevel* level = CurrentLevel();
-  const std::string why = level && source == current_source_ &&
-                              level->error == smb::kSignInRefused
-                            ? level->error : std::string();
-  OpenSignIn("Sign in to " + smb->Name(), why, user,
-    [this, host, then](const std::string& user, const std::string& password) {
-      SetSmbSignIn(host, user, password);
-      if (then)
-        then();
-    });
-#else
-  (void)source;
-  (void)then;
-#endif
 }

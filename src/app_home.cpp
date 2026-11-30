@@ -74,18 +74,6 @@ const char* GroupIcon(Group group) {
   }
 }
 
-// The group a source belongs to, from its key alone, so a server that is
-// offline right now is still looked for in the right place. Follows the
-// Key() of FsSource ("fs:"), DlnaSource ("dlna:"), SmbSource ("smb:") and
-// JsSource ("js:").
-Group GroupOfKey(const std::string& key) {
-  if (key.compare(0, 3, "fs:") == 0)
-    return Group::Local;
-  if (key.compare(0, 5, "dlna:") == 0 || key.compare(0, 4, "smb:") == 0)
-    return Group::Network;
-  return Group::Plugin;
-}
-
 } // namespace
 
 void App::StartDiscovery(browse::Source::Group group,
@@ -123,7 +111,7 @@ void App::StartDiscovery(browse::Source::Group group,
       for (const std::string& former : s->FormerKeys())
         library_.RenameSource(former, s->Key());
     for (const library::KnownSource& known : library_.KnownSources()) {
-      if (GroupOfKey(known.key) != group)
+      if (browse::GroupOfKey(known.key) != group)
         continue;
       const bool found = std::any_of(sources.begin(), sources.end(),
         [&](const browse::SourcePtr& s) { return s->Key() == known.key; });
@@ -231,7 +219,7 @@ void App::OpenKnownSource(const std::string& key, const std::string& name) {
   }
   // Not found (yet): looked for, and opened when it is, unless the user
   // has moved on meanwhile.
-  const Group group = GroupOfKey(key);
+  const Group group = browse::GroupOfKey(key);
   ShowToast("Looking for " + name + "...", GroupIcon(group));
   StartDiscovery(group, [this, key, name] {
     if (!OnSourcesList() || FullscreenPlayback() || bind_menu_open_)
@@ -255,7 +243,7 @@ browse::Listing App::SourcesListing() {
   browse::Listing out;
   for (const library::KnownSource& known : library_.KnownSources()) {
     const browse::SourcePtr s = registry_.Find(known.key);
-    const GroupScan& scan = scans_[(int)GroupOfKey(known.key)];
+    const GroupScan& scan = scans_[(int)browse::GroupOfKey(known.key)];
     browse::Entry e;
     e.type = browse::Entry::Type::Folder;
     e.id = s ? library::EncodeId(known.key, s->RootId()) : "source:" + known.key;
@@ -790,7 +778,7 @@ void App::ActivateCard() {
   // hands out fresh URIs).
   std::string key, id;
   if (library::DecodeId(entry.id, key, id) && !SourceKnown(key)) {
-    const Group group = GroupOfKey(key);
+    const Group group = browse::GroupOfKey(key);
     if (!scans_[(int)group].scanned) {
       const std::string name = library_.SourceName(key);
       ShowToast("Looking for " + (name.empty() ? std::string("its source") : name) + "...",

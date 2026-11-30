@@ -27,6 +27,7 @@ public:
   // By host name, which outlives an address handed out again by DHCP.
   std::string Key() const override { return "smb:" + server_.host; }
   Group SourceGroup() const override { return Group::Network; }
+  bool QuickToList() const override { return true; }
 
   // "/" lists the shares; "/<share>/<path>" a folder in one.
   std::string RootId() const override { return "/"; }

@@ -14,6 +14,9 @@
 
 namespace browse {
 
+// The key of the server with this UDN (as SSDP announces it).
+inline std::string DlnaKey(const std::string& udn) { return "dlna:" + udn; }
+
 class DlnaSource : public Source {
 public:
   explicit DlnaSource(upnp::MediaServer server);
@@ -24,10 +27,11 @@ public:
   // The server's own icon, when its description carries one.
   const std::string& Image() const override { return server_.icon_url; }
   std::string Key() const override {
-    return "dlna:" + (server_.udn.empty() ? server_.location : server_.udn);
+    return DlnaKey(server_.udn.empty() ? server_.location : server_.udn);
   }
 
   Group SourceGroup() const override { return Group::Network; }
+  bool QuickToList() const override { return true; }
   std::string RootId() const override { return "0"; } // ContentDirectory root
 
   bool Browse(const std::string& id, Listing& out, std::string& error) override;

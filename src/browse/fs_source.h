@@ -19,6 +19,7 @@ public:
   const char* Icon() const override { return icon::kDrive; }
   std::string Key() const override { return "fs:" + root_; }
   Group SourceGroup() const override { return Group::Local; }
+  bool QuickToList() const override { return true; }
   std::string RootId() const override { return root_; }
   bool Browse(const std::string& id, Listing& out, std::string& error) override;
   // By name, through the folders under the one searched from (not from
@@ -36,10 +37,6 @@ private:
   std::string name_;
   std::string root_;
 };
-
-// The type of a file going by its extension ("clip.MKV" is a video); false
-// for anything the browser does not list.
-bool ClassifyFileName(const std::string& name, Entry::Type& type);
 
 // Offers the places media usually lives as their own sources, so they are
 // one press away: USB drives and /data on the console, the home directory

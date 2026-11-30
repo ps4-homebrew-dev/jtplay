@@ -74,6 +74,10 @@ private:
   bool can_search_;
 };
 
+// The plugin id in a plugin source's key ("js:<plugin id>/<source id>");
+// "" for the key of another kind of source.
+std::string PluginIdOfKey(const std::string& key);
+
 // Every plugin script of the plugin directories, as one provider.
 //
 // Discover() first brings the set of loaded scripts up to date with what is

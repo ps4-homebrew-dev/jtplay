@@ -6,34 +6,9 @@
 #include <utility>
 #include <vector>
 
-#include "browse/fs_source.h"
-#include "browse/natural_sort.h"
+#include "browse/files.h"
 
 namespace browse {
-
-namespace {
-
-bool IsCoverName(const std::string& name) {
-  std::string lower = name;
-  for (char& c : lower)
-    c = (char)std::tolower((unsigned char)c);
-  for (const char* c : {"cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.jpeg",
-                        "folder.png", "front.jpg", "front.png", "albumart.jpg", "albumart.png"})
-    if (lower == c)
-      return true;
-  return false;
-}
-
-void SortListing(Listing& folders, Listing& files, Listing& out) {
-  auto by_name = [](const Entry& a, const Entry& b) { return NaturalLess(a.name, b.name); };
-  std::sort(folders.begin(), folders.end(), by_name);
-  std::sort(files.begin(), files.end(), by_name);
-  out = std::move(folders);
-  out.insert(out.end(), std::make_move_iterator(files.begin()),
-             std::make_move_iterator(files.end()));
-}
-
-} // namespace
 
 bool SplitSmbId(const std::string& id, std::string& share, std::string& path) {
   if (id.empty() || id[0] != '/')
@@ -83,7 +58,7 @@ bool SmbSource::Browse(const std::string& id, Listing& out, std::string& error) 
     std::vector<std::string> shares;
     if (!smb::ListShares(server_.address, shares, error))
       return false;
-    Listing folders, none;
+    Listing folders;
     for (const std::string& share : shares) {
       Entry e;
       e.id = "/" + share;
@@ -91,7 +66,7 @@ bool SmbSource::Browse(const std::string& id, Listing& out, std::string& error) 
       e.type = Entry::Type::Folder;
       folders.push_back(std::move(e));
     }
-    SortListing(folders, none, out);
+    out = FolderListing(std::move(folders), {}, std::string());
     return true;
   }
 
@@ -133,15 +108,8 @@ bool SmbSource::Browse(const std::string& id, Listing& out, std::string& error) 
     files.push_back(std::move(e));
   }
 
-  // Audio tracks inherit the folder's cover art, album-folder style.
-  if (!cover.empty()) {
-    const std::string cover_uri = smb::MakeUri(server_.address, share, cover);
-    for (Entry& e : files)
-      if (e.IsAudio() && e.image.empty())
-        e.image = cover_uri;
-  }
-
-  SortListing(folders, files, out);
+  out = FolderListing(std::move(folders), std::move(files),
+                      cover.empty() ? std::string() : smb::MakeUri(server_.address, share, cover));
   return true;
 }
 

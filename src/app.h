@@ -686,7 +686,7 @@ private:
   // PluginOf() is null for a source that is not a plugin's.
   std::shared_ptr<browse::JsPlugin> PluginOf(const std::string& source_key) const;
   void AddPluginSettingsEntry(const std::string& source_key);
-  // SMB servers' sign-ins (app_browse.cpp): the server of 'source' (null
+  // SMB servers' sign-ins (app_smb.cpp): the server of 'source' (null
   // or not an SMB server: nothing) asked for a user name and password;
   // 'then' runs once one is given.
   bool SmbSignInError(const std::string& error) const; // one signing in may mend

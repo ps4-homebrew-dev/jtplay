@@ -348,7 +348,7 @@ void App::NoteSsdpNews(double now) {
     news.swap(ssdp_news_);
   }
   for (const auto& [udn, alive] : news)
-    if (alive != (registry_.Find("dlna:" + udn) != nullptr))
+    if (alive != (registry_.Find(browse::DlnaKey(udn)) != nullptr))
       ssdp_rescan_due_ = true;
   GroupScan& scan = scans_[(int)browse::Source::Group::Network];
   if (!ssdp_rescan_due_ || scan.running || now < ssdp_rescan_after_)

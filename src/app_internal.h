@@ -11,7 +11,7 @@
 
 #include <RmlUi/Core.h>
 
-#include "browse/fs_source.h"
+#include "browse/files.h"
 #include "browse/source.h"
 #include "icons.h"
 

@@ -145,6 +145,11 @@ public:
   enum class Group { Local, Network, Plugin };
   virtual Group SourceGroup() const { return Group::Plugin; }
 
+  // Whether a folder lists quickly and can be listed beside another
+  // browse: then the app previews a folder's contents while it has the
+  // focus. Not a plugin's (its script runs one call at a time).
+  virtual bool QuickToList() const { return false; }
+
   // Id of the root folder; passed back to Browse() to start.
   virtual std::string RootId() const = 0;
 
@@ -223,6 +228,17 @@ public:
 };
 
 using SourcePtr = std::shared_ptr<Source>;
+
+// The group of a source from its key alone, for one that is not found right
+// now (a server switched off): where to look for it. Keys start with the
+// kind of source: "fs:", "dlna:", "smb:" or "js:".
+inline Source::Group GroupOfKey(const std::string& key) {
+  if (key.compare(0, 3, "fs:") == 0)
+    return Source::Group::Local;
+  if (key.compare(0, 5, "dlna:") == 0 || key.compare(0, 4, "smb:") == 0)
+    return Source::Group::Network;
+  return Source::Group::Plugin;
+}
 
 // Discovers Sources of one kind (SSDP scan, mounted filesystems, ...).
 class Provider {

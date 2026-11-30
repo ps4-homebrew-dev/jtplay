@@ -51,6 +51,7 @@ add_executable(jtplay
     src/app_login.cpp
     src/app_photo.cpp
     src/app_sheet.cpp
+    src/app_smb.cpp
     src/app_watch.cpp
     src/artcache.cpp
     src/gamepad.cpp
@@ -58,6 +59,7 @@ add_executable(jtplay
     src/player.cpp
     src/visualizer.cpp
     src/browse/dlna_source.cpp
+    src/browse/files.cpp
     src/browse/fs_source.cpp
     ${JTPLAY_PLUGIN_HOST_SOURCES}
     src/upnp/http.cpp
@@ -134,6 +136,7 @@ if(NOT ORBIS)
         tests/unit_tests.cpp
         src/library.cpp
         src/browse/dlna_source.cpp
+        src/browse/files.cpp
         src/browse/fs_source.cpp
         src/upnp/dlna.cpp
         src/upnp/ssdp.cpp
