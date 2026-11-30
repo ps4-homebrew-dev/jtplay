@@ -296,7 +296,7 @@ const char* App::EntryIcon(const browse::Entry& e) const {
 }
 
 void App::OpenSourcesList(const std::string& select_key) {
-  if (FullscreenPlayback() || bind_photo_)
+  if (FullscreenPlayback() || photos_.IsOpen())
     return;
   CancelForegroundLaunch();
   AbandonBrowse();
@@ -368,7 +368,7 @@ void App::RefreshSourcesList() {
 // ---------------------------------------------------------------------------
 
 void App::OpenFavoritesTab() {
-  if (FullscreenPlayback() || bind_photo_)
+  if (FullscreenPlayback() || photos_.IsOpen())
     return;
   CancelForegroundLaunch();
   AbandonBrowse();

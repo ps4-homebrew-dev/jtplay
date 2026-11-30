@@ -240,13 +240,13 @@ void App::LoadSettings() {
     } else if (key == "view") {
       default_view_ = view_mode_ = value == "grid" ? ViewMode::Grid : ViewMode::List;
     } else if (key == "photo_interval") {
-      photo_interval_ = std::clamp(std::atoi(value.c_str()), 2, 120);
+      photos_.settings().interval = std::clamp(std::atoi(value.c_str()), 2, 120);
     } else if (key == "photo_effect") {
       const int effect = std::atoi(value.c_str());
-      if (effect >= 0 && effect < (int)PhotoEffect::Count)
-        photo_effect_ = (PhotoEffect)effect;
+      if (effect >= 0 && effect < (int)ui::PhotoViewer::Effect::Count)
+        photos_.settings().effect = (ui::PhotoViewer::Effect)effect;
     } else if (key == "photo_shuffle") {
-      photo_shuffle_ = value == "1";
+      photos_.settings().shuffle = value == "1";
     } else if (key == "repeat") {
       const int mode = std::atoi(value.c_str());
       if (mode >= 0 && mode < (int)Repeat::Count)
@@ -306,9 +306,9 @@ void App::SaveSettings() {
   out << "sort=" << (int)sort_mode_ << "\n"
       << "sort_desc=" << (sort_desc_ ? 1 : 0) << "\n"
       << "view=" << (default_view_ == ViewMode::Grid ? "grid" : "list") << "\n"
-      << "photo_interval=" << photo_interval_ << "\n"
-      << "photo_effect=" << (int)photo_effect_ << "\n"
-      << "photo_shuffle=" << (photo_shuffle_ ? 1 : 0) << "\n"
+      << "photo_interval=" << photos_.settings().interval << "\n"
+      << "photo_effect=" << (int)photos_.settings().effect << "\n"
+      << "photo_shuffle=" << (photos_.settings().shuffle ? 1 : 0) << "\n"
       << "repeat=" << (int)repeat_ << "\n"
       << "shuffle=" << (shuffle_ ? 1 : 0) << "\n"
       << "autoplay=" << (autoplay_ ? 1 : 0) << "\n"
@@ -609,19 +609,13 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
   ctor.Bind("menu_on_buttons", &bind_menu_on_buttons_);
   ctor.Bind("menu_button_label", &bind_menu_button_label_);
 
-  ctor.Bind("photo", &bind_photo_);
-  ctor.Bind("photo_info", &bind_photo_info_);
-  ctor.Bind("photo_playing", &bind_photo_playing_);
-  ctor.Bind("photo_fade", &bind_photo_fade_);
-  ctor.Bind("photo_front", &bind_photo_front_);
-  ctor.Bind("photo_art0", &bind_photo_art_[0]);
-  ctor.Bind("photo_art1", &bind_photo_art_[1]);
-  ctor.Bind("photo_anim0", &bind_photo_anim_[0]);
-  ctor.Bind("photo_anim1", &bind_photo_anim_[1]);
-  ctor.Bind("photo_rotate", &bind_photo_rotate_);
-  ctor.Bind("photo_sideways", &bind_photo_sideways_);
-  ctor.Bind("photo_name", &bind_photo_name_);
-  ctor.Bind("photo_meta", &bind_photo_meta_);
+  photos_.Bind(ctor, {
+    [this](const std::string& uri) { ImagePathFor(uri); },
+    [this](const std::string& path) { TrackTexture(path); },
+    [this](const std::string& text, const char* glyph) { ShowToast(text, glyph); },
+    [this] { OpenPhotoMenu(); },
+    [this](const std::string& id) { OnPhotosClosed(id); },
+  });
 
   ctor.Bind("watching", &bind_watching_);
   ctor.Bind("fullscreen", &bind_fullscreen_);
@@ -684,7 +678,7 @@ void App::Update() {
   // folder, a search, an item opening, sources looked for, a picture).
   // Over full-screen playback and pictures they are in the corner there.
   Set("browse_loading", bind_browse_loading_, view_ == View::Browse && browse_pending_);
-  Set("busy", bind_busy_, busy_ops_.load() > 0 || photo_loading_ || DiscoveryShown());
+  Set("busy", bind_busy_, busy_ops_.load() > 0 || photos_.Loading() || DiscoveryShown());
 
   UpdateMemoryOverlay(now);
 
@@ -703,7 +697,7 @@ void App::Update() {
   }
 
   UpdateScreensaver(now);
-  UpdatePhotos(now);
+  photos_.Update(now, bind_menu_open_);
   ReleaseUnusedTextures(now);
 
   if (image_refresh_pending_) {
@@ -976,7 +970,7 @@ void App::ProcessEvent(Rml::Event& event) {
   // / down (PageUp / PageDown) next / previous.
   const bool own_shoulders = !bind_filter_open_ && !text_.IsOpen() && !bind_menu_open_ &&
                              !folder_picker_.IsOpen() && !sign_in_.IsOpen() &&
-                             (bind_photo_ || FullscreenPlayback());
+                             (photos_.IsOpen() || FullscreenPlayback());
   if (!own_shoulders) {
     if (key == gamepad::kKeyShoulderLeft)
       key = Rml::Input::KI_PRIOR;
@@ -1012,7 +1006,7 @@ void App::ProcessEvent(Rml::Event& event) {
   if ((key == Rml::Input::KI_F || key == Rml::Input::KI_S) &&
       (event.GetParameter<int>("ctrl_key", 0) != 0) &&
       view_ == View::Browse && !bind_filter_open_ && !text_.IsOpen() &&
-      !bind_menu_open_ && !folder_picker_.IsOpen() && !sign_in_.IsOpen() && !bind_photo_ &&
+      !bind_menu_open_ && !folder_picker_.IsOpen() && !sign_in_.IsOpen() && !photos_.IsOpen() &&
       !FullscreenPlayback()) {
     if (key == Rml::Input::KI_F)
       OpenFilter();
@@ -1047,8 +1041,17 @@ void App::ProcessEvent(Rml::Event& event) {
     HandleKeyMenu(event, key);
     return;
   }
-  if (bind_photo_) {
-    HandleKeyPhoto(event, key);
+  if (photos_.IsOpen()) {
+    // With music under the slideshow, a remote's transport keys are the
+    // music's (a keyboard's X is its stop key, see HandleKeyBehind).
+    if (bind_watching_) {
+      const int k = key == Rml::Input::KI_X ? (int)Rml::Input::KI_MEDIA_STOP : key;
+      if (HandleMediaKey(k) || k == Rml::Input::KI_MEDIA_STOP) {
+        event.StopPropagation();
+        return;
+      }
+    }
+    photos_.HandleKey(event, key, !bind_watching_);
     return;
   }
   if (FullscreenPlayback()) {
@@ -1185,8 +1188,8 @@ void App::ReleaseUnusedTextures(double now) {
   add(bind_detail_image_);
   add(bind_watch_image_);
   add(DecoratorPath(bind_upnext_art_));
-  for (const Rml::String& art : bind_photo_art_)
-    add(DecoratorPath(art));
+  for (int layer = 0; layer < 2; layer++)
+    add(DecoratorPath(photos_.Art(layer)));
   for (const EntryRow& row : entry_rows_)
     add(DecoratorPath(row.art));
   for (const ShelfRow& shelf : shelf_rows_)

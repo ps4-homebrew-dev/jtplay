@@ -256,7 +256,7 @@ void App::UpdateScreensaver(double now) {
   // Anything playing, audio included, means someone is using the app.
   const bool media_playing =
     (bind_watching_ && !player_->IsPaused()) ||
-    (bind_photo_ && bind_photo_playing_);
+    (photos_.IsOpen() && photos_.Playing());
   if (media_playing) {
     last_input_ = now; // playback is not idleness
     Set("saver", bind_saver_, false);

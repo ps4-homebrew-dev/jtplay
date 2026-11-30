@@ -1240,7 +1240,7 @@ void App::AddEntryActions(const browse::Entry& entry) {
 // comes last.
 void App::AddFavoriteActions(const browse::Entry* entry) {
   MenuSection("Favorites");
-  const bool organizing = InFavoritesTree() && !bind_photo_;
+  const bool organizing = InFavoritesTree() && !photos_.IsOpen();
   auto new_folder = [this, organizing] {
     if (organizing)
       AddMenuItem({"New folder\u2026", nullptr, [this](int) { NewFavoritesFolder(); }});
@@ -1776,7 +1776,7 @@ void App::ClosePluginMenu() {
     return;
   plugin_menu_open_ = false;
   if (plugin_settings_->Revision() != plugin_menu_revision_ && view_ == View::Browse &&
-      !path_.empty() && !bind_photo_ && !FullscreenPlayback())
+      !path_.empty() && !photos_.IsOpen() && !FullscreenPlayback())
     RefreshContainer();
 }
 
@@ -2135,7 +2135,7 @@ namespace {
 } // namespace
 
 void App::OpenFilter() {
-  if (view_ != View::Browse || path_.empty() || FullscreenPlayback() || bind_photo_)
+  if (view_ != View::Browse || path_.empty() || FullscreenPlayback() || photos_.IsOpen())
     return;
   CancelForegroundLaunch(); // the list is about to change under it
   // The bar is only hidden between uses (data-if), so the field still holds
@@ -2250,7 +2250,7 @@ size_t App::SearchScope() const {
 
 void App::OpenSearch() {
   if (view_ != View::Browse || !current_source_ || path_.empty() ||
-      FullscreenPlayback() || bind_photo_)
+      FullscreenPlayback() || photos_.IsOpen())
     return;
   if (!current_source_->CanSearch(path_[SearchScope()].id)) {
     const std::string hint = current_source_->SearchHint(path_[SearchScope()].id);

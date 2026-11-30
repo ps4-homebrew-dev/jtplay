@@ -53,6 +53,7 @@ add_executable(jtplay
     src/app_smb.cpp
     src/ui/sign_in_dialog.cpp
     src/ui/folder_picker.cpp
+    src/ui/photo_viewer.cpp
     src/ui/text_dialog.cpp
     src/app_watch.cpp
     src/artcache.cpp

@@ -36,6 +36,7 @@
 #include "upnp/ssdp.h"
 #include "util/worker.h"
 #include "ui/folder_picker.h"
+#include "ui/photo_viewer.h"
 #include "ui/sign_in_dialog.h"
 #include "ui/text_dialog.h"
 #include "visualizer.h"
@@ -743,27 +744,14 @@ private:
   void CycleAudioTrack(int direction = +1);
   void HandleKeyWatch(Rml::Event& event, int key);
 
-  // --- Photo viewer --------------------------------------------------------
-  // Pictures open full screen rather than in the player: one at a time with
-  // left/right, or as a slideshow that cross-fades from one to the next and
-  // slowly pans and zooms across each (Ken Burns). Pictures come from the
-  // artwork cache's screen-sized copies, turned upright from their EXIF.
-  enum class PhotoEffect { KenBurns, Fade, None, Count };
+  // --- Photo viewer (ui::PhotoViewer) --------------------------------------
   // 'photos' are the pictures to step through (the folder's, in display
   // order), 'index' the one to start at.
   void OpenPhotos(const browse::Listing& photos, int index, bool slideshow);
-  void ClosePhotos();
-  void ShowPhoto(int index);
-  void StepPhoto(int direction);
-  void RotatePhoto();
-  void SetSlideshow(bool playing);
-  void UpdatePhotos(double now);
-  void ShowPhotoInfo(double seconds);
+  void OnPhotosClosed(const std::string& id);
   void OpenPhotoMenu();
-  void HandleKeyPhoto(Rml::Event& event, int key);
   // The pictures of the folder on screen, and where 'entry' is among them.
   browse::Listing FolderPhotos(const browse::Entry& entry, int& index) const;
-  static std::string PhotoUri(const browse::Entry& entry);
 
   // --- Playback preferences ----------------------------------------------
   enum class Repeat { Off, All, One, Count };
@@ -951,30 +939,6 @@ private:
   double saver_moved_at_ = 0.0;
   Rml::String bind_watch_image_;   // now-playing artwork path, "" = none
 
-  // Photo viewer (see OpenPhotos). Two layers take turns: the new picture
-  // fades in on one while the old one stays on the other.
-  bool bind_photo_ = false;
-  bool bind_photo_info_ = false;       // caption along the bottom
-  bool bind_photo_playing_ = false;    // slideshow running
-  bool photo_loading_ = false;         // (not bound: feeds bind_busy_)
-  bool bind_photo_fade_ = true;        // cross-fade between pictures
-  int bind_photo_front_ = 0;           // layer showing the current picture
-  Rml::String bind_photo_art_[2] = {"none", "none"};  // decorators
-  Rml::String bind_photo_anim_[2] = {"none", "none"}; // Ken Burns moves
-  Rml::String bind_photo_rotate_ = "none"; // manual turn, a transform
-  bool bind_photo_sideways_ = false;   // turned 90 or 270 degrees
-  Rml::String bind_photo_name_;
-  Rml::String bind_photo_meta_;        // "3 / 24  ·  2024-03-01 14:22"
-  browse::Listing photo_list_;
-  int photo_index_ = 0;
-  bool photo_pending_ = false;         // waiting for the current picture
-  double photo_next_at_ = 0.0;         // slideshow: when to move on
-  double photo_info_until_ = 0.0;
-  int photo_interval_ = 6;             // seconds per picture
-  PhotoEffect photo_effect_ = PhotoEffect::KenBurns;
-  bool photo_shuffle_ = false;
-  int photo_moves_ = 0;                // picks the next Ken Burns move
-  std::vector<int> photo_rotation_;    // manual quarter turns, per picture
 
   bool bind_filter_open_ = false;  // the filter bar is up
   Rml::String bind_filter_text_;   // the current level's filter, for the head
@@ -982,6 +946,7 @@ private:
   ui::SignInDialog sign_in_;
   ui::FolderPicker folder_picker_;
   ui::TextDialog text_;          // search, names, text settings
+  ui::PhotoViewer photos_;
 
   bool bind_menu_open_ = false;
   bool bind_menu_dialog_ = false;  // centered dialog rather than side blade
