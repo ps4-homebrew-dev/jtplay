@@ -126,6 +126,22 @@ inline const char* GroupIcon(Group group) {
   }
 }
 
+// Seek steps grow while the same direction is pressed (or held) in quick
+// succession: three presses of each, then the largest step from there on.
+inline constexpr int64_t kSeekSteps[] = {10, 10, 10, 30, 30, 30, 60, 60, 120, 300};
+inline constexpr int kSeekStepCount = (int)(sizeof(kSeekSteps) / sizeof(kSeekSteps[0]));
+
+// Percentage of 'part' in 'whole' as a CSS width, two decimals so the bar
+// moves smoothly even on a three-hour film.
+inline std::string Percent(int64_t part, int64_t whole) {
+  if (whole <= 0 || part <= 0)
+    return "0%";
+  const double pct = std::clamp((double)part * 100.0 / (double)whole, 0.0, 100.0);
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "%.2f%%", pct);
+  return buf;
+}
+
 inline double Now() {
   Rml::SystemInterface* sys = Rml::GetSystemInterface();
   return sys ? sys->GetElapsedTime() : 0.0;

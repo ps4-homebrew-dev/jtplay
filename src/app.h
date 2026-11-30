@@ -14,6 +14,7 @@
 //   app_favorites.cpp  adding, moving and folders of favorites
 //   app_library.cpp    resume points, watched, recent
 //   app_watch.cpp      playback on screen and its keys
+//   app_infobar.cpp    the info bar: timeline, seeking, up next, controls
 //   app_queue.cpp      what plays next
 //   app_photo.cpp      the photo viewer's side of the app
 //   app_settings.cpp   the Settings page's contents, settings.ini
@@ -21,7 +22,7 @@
 //   app_smb.cpp        signing in to SMB servers
 //
 // Self-contained pieces of the screen live in src/ui/ (dialogs, the
-// options menu, the photo viewer, the Settings page). Anything that waits
+// options menu, the photo viewer, the Settings page, the playback controls). Anything that waits
 // on the network or the disk runs on a worker thread (see Lane); only the
 // main thread touches the UI.
 #pragma once
@@ -48,6 +49,7 @@
 #include "player.h"
 #include "upnp/ssdp.h"
 #include "util/worker.h"
+#include "ui/control_bar.h"
 #include "ui/folder_picker.h"
 #include "ui/options_menu.h"
 #include "ui/photo_viewer.h"
@@ -191,16 +193,6 @@ private:
   struct PropRow {      // one "label: value" line in the info panel
     Rml::String label;
     Rml::String value;
-  };
-  struct ControlRow {   // a button of the playback controls (see below)
-    Rml::String icon;
-    bool on = false;    // a mode that is on: shuffle, repeat, subtitles
-    bool dim = false;   // nothing to do right now: no previous item
-    bool gap = false;   // the first of a group: set apart from the one before
-    bool operator==(const ControlRow& o) const {
-      return icon == o.icon && on == o.on && dim == o.dim && gap == o.gap;
-    }
-    bool operator!=(const ControlRow& o) const { return !(*this == o); }
   };
 
 
@@ -561,7 +553,7 @@ private:
   void AddPluginSettings(const std::shared_ptr<browse::JsPlugin>& plugin,
                          std::vector<ui::SettingsPage::Item>& out, std::function<void()> menu);
 
-  // --- Playback (app_watch.cpp, app_queue.cpp) -----------------------------
+  // --- Playback (app_watch.cpp, app_infobar.cpp, app_queue.cpp) ------------
   // bind_watching_: something plays. bind_fullscreen_: it has the screen;
   // otherwise the menus are over it.
   //
@@ -766,14 +758,7 @@ private:
   // until it is let go is not more presses of back.
   bool back_swallow_ = false;
   bool bind_info_visible_ = false; // the bottom bar shown
-  // The playback controls (see UpdateControls): the buttons shown, which
-  // of them has the focus and what that one is, in words.
-  std::vector<ControlRow> control_rows_;
-  std::vector<Control> controls_;
-  Control control_sel_ = Control::PlayPause;
-  int bind_sel_control_ = 0;
-  bool bind_control_focus_ = false;
-  Rml::String bind_control_label_;
+  ui::ControlBar controls_;         // the playback controls
   bool bind_watch_audio_ = false;  // audio-only: persistent now-playing card
   bool bind_watch_paused_ = false;
   bool bind_watch_seekable_ = false;

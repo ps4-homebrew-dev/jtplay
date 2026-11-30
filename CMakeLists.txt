@@ -47,6 +47,7 @@ add_executable(jtplay
     src/app.cpp
     src/app_browse.cpp
     src/app_home.cpp
+    src/app_infobar.cpp
     src/app_library.cpp
     src/app_menu.cpp
     src/app_photo.cpp
@@ -59,6 +60,7 @@ add_executable(jtplay
     src/app_view.cpp
     src/app_art.cpp
     src/ui/sign_in_dialog.cpp
+    src/ui/control_bar.cpp
     src/ui/folder_picker.cpp
     src/ui/options_menu.cpp
     src/ui/photo_viewer.cpp

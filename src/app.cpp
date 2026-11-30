@@ -346,13 +346,6 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
   }
   ctor.RegisterArray<std::vector<PropRow>>();
 
-  if (auto row = ctor.RegisterStruct<ControlRow>()) {
-    row.RegisterMember("icon", &ControlRow::icon);
-    row.RegisterMember("on", &ControlRow::on);
-    row.RegisterMember("dim", &ControlRow::dim);
-    row.RegisterMember("gap", &ControlRow::gap);
-  }
-  ctor.RegisterArray<std::vector<ControlRow>>();
   if (auto row = ctor.RegisterStruct<MarkRow>())
     row.RegisterMember("at", &MarkRow::at);
   ctor.RegisterArray<std::vector<MarkRow>>();
@@ -457,10 +450,7 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
   ctor.Bind("video_behind", &bind_video_behind_);
   ctor.Bind("info_visible", &bind_info_visible_);
   ctor.Bind("seekbar_visible", &bind_seekbar_visible_);
-  ctor.Bind("controls", &control_rows_);
-  ctor.Bind("sel_control", &bind_sel_control_);
-  ctor.Bind("control_focus", &bind_control_focus_);
-  ctor.Bind("control_label", &bind_control_label_);
+  controls_.Bind(ctor, [this](int id) { return ControlLabel((Control)id); });
   ctor.Bind("watch_audio", &bind_watch_audio_);
   ctor.Bind("watch_paused", &bind_watch_paused_);
   ctor.Bind("watch_seekable", &bind_watch_seekable_);
@@ -558,7 +548,7 @@ void App::Update() {
         now > info_deadline_)
       HideWatchInfo();
     // On the card the focus leaves its buttons the same way.
-    if (bind_watch_audio_ && bind_control_focus_ && !menu_.IsOpen() && !info_stay_ &&
+    if (bind_watch_audio_ && controls_.Focused() && !menu_.IsOpen() && !info_stay_ &&
         now > info_deadline_)
       FocusControls(false);
     // The top seek bar: always a moment after the last seek.
