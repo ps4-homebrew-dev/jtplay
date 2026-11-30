@@ -201,13 +201,14 @@ void TestDlnaSearchOffered() {
   browse::DlnaSource a(native);
   CHECK(a.CanSearch("0"));
 
-  // Kodi, which searches by kind only: its library lists, from the top too.
-  upnp::MediaServer kodi;
-  kodi.model = "XBMC Foundation Kodi";
-  kodi.search_caps = "upnp:class";
-  browse::DlnaSource k(kodi);
-  CHECK(k.CanSearch("0"));
-  CHECK(k.SearchHint("0").empty());
+  // One that searches by kind only (upnp:class), not by title: as any
+  // other that cannot search.
+  upnp::MediaServer by_kind;
+  by_kind.model = "Some Server";
+  by_kind.search_caps = "upnp:class";
+  browse::DlnaSource k(by_kind);
+  CHECK(!k.CanSearch("0"));
+  CHECK(k.CanSearch("64"));
 
   // Any other: its folders are walked, but not the whole server from the
   // top, which says why instead.
@@ -220,6 +221,49 @@ void TestDlnaSearchOffered() {
   CHECK(p.SearchHint("64").empty());
 }
 
+void TestFsSearch(const std::string& scratch) {
+  const std::string root = scratch + "/fs-search";
+  const std::vector<std::string> dirs = {root, root + "/Films", root + "/Films/Åke Show",
+                                         root + "/Music"};
+  for (const std::string& d : dirs)
+    ::mkdir(d.c_str(), 0755);
+  const std::vector<std::string> files = {root + "/Films/Midnight Run.mkv",
+                                          root + "/Films/Åke Show/S01E01 Pilot.mkv",
+                                          root + "/Music/midnight.mp3",
+                                          root + "/Music/notes.txt"};
+  for (const std::string& f : files)
+    if (FILE* fp = std::fopen(f.c_str(), "w"))
+      std::fclose(fp);
+  // A link back up the tree: read once, not for ever.
+  const std::string loop = root + "/Music/up";
+  if (::symlink(root.c_str(), loop.c_str()) != 0) {
+    // (a filesystem without links: the rest still holds)
+  }
+
+  browse::FsSource fs("Test", root);
+  CHECK(fs.CanSearch(root));
+  CHECK(!fs.CanSearch("/"));
+  CHECK(!fs.SearchHint("/").empty());
+
+  browse::Listing out;
+  std::string error;
+  CHECK(fs.Search(root, "MIDNIGHT", out, error));
+  CHECK_EQ(out.size(), (size_t)2); // the film and the song, not the .txt
+  out.clear();
+  CHECK(fs.Search(root, "åke", out, error)); // "Å" matches "å"
+  CHECK_EQ(out.size(), (size_t)1);
+  CHECK(!out.empty() && out[0].IsFolder());
+  out.clear();
+  CHECK(fs.Search(root + "/Music", "pilot", out, error)); // only under Music...
+  CHECK_EQ(out.size(), (size_t)1);                       // ... and the link up
+
+  std::remove(loop.c_str());
+  for (const std::string& f : files)
+    std::remove(f.c_str());
+  for (auto it = dirs.rbegin(); it != dirs.rend(); ++it)
+    ::rmdir(it->c_str());
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -229,6 +273,7 @@ int main(int argc, char** argv) {
   TestRenameSource();
   TestAdopt(scratch);
   TestDlnaSearchOffered();
+  TestFsSearch(scratch);
   if (g_failures) {
     std::fprintf(stderr, "%d check(s) failed\n", g_failures);
     return 1;

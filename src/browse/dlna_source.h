@@ -6,7 +6,6 @@
 
 #include <chrono>
 #include <map>
-#include <memory>
 #include <mutex>
 
 #include "browse/source.h"
@@ -35,8 +34,8 @@ public:
   bool BrowsePage(const std::string& id, const std::string& cursor, Listing& out,
                   std::string& next, std::string& error) override;
   // With the ContentDirectory's Search, where the server has one.
-  // Where it cannot search by title, by looking through Kodi's library
-  // lists, or the folders under the one searched from (see the .cpp).
+  // Where it cannot search by title, by looking through the folders under
+  // the one searched from (see the .cpp).
   bool CanSearch(const std::string& folder_id) const override;
   std::string SearchHint(const std::string& folder_id) const override;
   bool Search(const std::string& folder_id, const std::string& query, Listing& out,
@@ -50,10 +49,6 @@ private:
   // The objects of a page into 'out', noting the items' URLs (see Resolve).
   void Take(const upnp::BrowseResult& result, Listing& out);
 
-  bool IsKodi() const;
-  std::vector<std::string> KodiViewsUnder(const std::string& folder_id) const;
-  bool KodiSearch(const std::vector<std::string>& views, const std::vector<std::string>& words,
-                  upnp::BrowseResult& hits, std::string& error);
   bool WalkSearch(const std::string& folder, const std::vector<std::string>& words,
                   upnp::BrowseResult& hits, std::string& error);
 
@@ -70,13 +65,6 @@ private:
   static constexpr size_t kMaxListed = 20000;
   std::mutex listed_mutex_;
   std::map<std::string, Listed> listed_; // by object id; listed_mutex_
-  // Kodi's library lists, as last listed (see KodiSearch).
-  struct View {
-    std::shared_ptr<const std::vector<upnp::DidlObject>> objects;
-    std::chrono::steady_clock::time_point at;
-  };
-  static constexpr auto kViewsFor = std::chrono::minutes(10);
-  std::map<std::string, View> views_; // by object id; listed_mutex_
 };
 
 // SSDP discovery; every reachable MediaServer becomes one DlnaSource.

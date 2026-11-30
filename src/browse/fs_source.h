@@ -21,6 +21,12 @@ public:
   Group SourceGroup() const override { return Group::Local; }
   std::string RootId() const override { return root_; }
   bool Browse(const std::string& id, Listing& out, std::string& error) override;
+  // By name, through the folders under the one searched from (not from
+  // the top of the whole filesystem: that is the system's, and endless).
+  bool CanSearch(const std::string& folder_id) const override;
+  std::string SearchHint(const std::string& folder_id) const override;
+  bool Search(const std::string& folder_id, const std::string& query, Listing& out,
+              std::string& error) override;
   // A drive of the same kind (USB) left in another port: when most of the
   // files saved from there are here, at the same place under this root.
   bool Adopts(const std::string& key, const std::vector<std::string>& ids) const override;

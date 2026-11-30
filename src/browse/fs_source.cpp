@@ -5,13 +5,17 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <chrono>
+#include <set>
 #include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
 
+#include "browse/match.h"
 #include "browse/natural_sort.h"
+#include "net/cancel.h"
 
 namespace browse {
 
@@ -218,6 +222,79 @@ bool FsSource::Browse(const std::string& id, Listing& out, std::string& error) {
   out.insert(out.end(),
              std::make_move_iterator(files.begin()),
              std::make_move_iterator(files.end()));
+  return true;
+}
+
+namespace {
+
+// How far a search looks: past these it lists what it found by then.
+constexpr size_t kSearchMaxFolders = 5000;
+constexpr int kSearchMaxDepth = 16;
+constexpr auto kSearchMaxTime = std::chrono::seconds(10);
+constexpr size_t kSearchMaxHits = 500;
+
+std::string NormalFolder(const std::string& id) {
+  std::string dir = id;
+  while (dir.size() > 1 && dir.back() == '/')
+    dir.pop_back();
+  return dir;
+}
+
+} // namespace
+
+bool FsSource::CanSearch(const std::string& folder_id) const {
+  return NormalFolder(folder_id.empty() ? root_ : folder_id) != "/";
+}
+
+std::string FsSource::SearchHint(const std::string& folder_id) const {
+  if (CanSearch(folder_id))
+    return {};
+  return "The whole filesystem is too much to search. Open a folder to search in it";
+}
+
+// Breadth first, so what is near comes first; every folder and playable
+// file whose name holds all the words. Each folder is read once, however
+// many ways lead to it (a link back up the tree).
+bool FsSource::Search(const std::string& folder_id, const std::string& query, Listing& out,
+                      std::string& error) {
+  const std::vector<std::string> words = SearchWords(query);
+  if (words.empty())
+    return true;
+  const std::string start = NormalFolder(folder_id.empty() ? root_ : folder_id);
+  const auto deadline = std::chrono::steady_clock::now() + kSearchMaxTime;
+  std::vector<std::pair<std::string, int>> queue{{start, 0}};
+  std::set<std::pair<dev_t, ino_t>> seen;
+  for (size_t at = 0; at < queue.size() && at < kSearchMaxFolders; at++) {
+    if (net::Cancelled()) {
+      error = net::kCancelledError;
+      return false;
+    }
+    if (std::chrono::steady_clock::now() > deadline)
+      break;
+    const std::string dir = queue[at].first;
+    const int depth = queue[at].second;
+    struct stat st = {};
+    if (::stat(dir.c_str(), &st) != 0 || !seen.insert({st.st_dev, st.st_ino}).second)
+      continue;
+    Listing listing;
+    std::string e;
+    if (!Browse(dir, listing, e)) {
+      if (at == 0) {
+        error = e;
+        return false;
+      }
+      continue; // a folder that cannot be read: the others
+    }
+    for (Entry& entry : listing) {
+      if (entry.IsFolder() && depth + 1 < kSearchMaxDepth)
+        queue.emplace_back(entry.id, depth + 1);
+      if (MatchesWords(entry.name, words)) {
+        out.push_back(std::move(entry));
+        if (out.size() >= kSearchMaxHits)
+          return true;
+      }
+    }
+  }
   return true;
 }
 

@@ -167,19 +167,19 @@ not just its chart, and SVT
 Play searches its whole catalogue (shows, episodes, clips and genres), and
 Pluto TV everything its region can watch (channels, films and series). A media
 server searches from the folder on screen down (from its top: all of it),
-for entries holding every word typed, in three ways depending on the server:
+for entries holding every word typed, in one of two ways:
 
 - one that can search by title itself (MiniDLNA, Jellyfin, Plex, ...) is
   asked to, and looks in artist, album and genre too where it can;
-- Kodi, which cannot, has its library's lists of every film, TV show,
-  artist and album looked through (and of every song, in a library of up
-  to 3000); the first search takes a few seconds, the lists are then kept
-  for ten minutes and searching again is at once. A song in a larger
-  library is found by its artist or album. From one of Kodi's plain
-  folders of files, it is searched as any other server;
-- any other server has the folders under the one on screen looked through,
-  nearest first, up to four levels deep and for at most 15 seconds. From
-  such a server's top Search says to open a folder first, or to use Filter.
+- one that cannot (Kodi's, for one) has the folders under the one on screen
+  looked through, nearest first, up to four levels deep and for at most 15
+  seconds. From such a server's top Search says to open a folder first, or
+  to use Filter: a server's whole library is too much to walk.
+
+A drive (USB, extended or internal storage, the home folder on a PC)
+searches its folders under the one on screen for folders and playable
+files whose names hold every word, nearest first, for at most 10 seconds;
+Entire filesystem only from one of its folders, not from its top.
 
 What the backend finds is a folder of its own that sorts, filters, plays and takes
 favorites like any other, and back returns to the folder, with the selection
