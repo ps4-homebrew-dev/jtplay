@@ -1,57 +1,54 @@
 # jtplay
 
-A media player for jailbroken PS4s and PS5s, built for the couch: a
-remote or a controller is all you need. Most of its code was written by
-claude.ai.
+A media player for jailbroken PS4 and PS5 consoles. Made for the couch: a
+controller or the TV remote is all you need. Most of its code was written
+by claude.ai.
 
-## What it plays
+![Home](docs/screenshots/home.png)
 
-- **Local storage**: the whole filesystem, USB drives included (on a
-  console under `/mnt/usb0` and on).
-- **Media servers** on your network (UPnP/DLNA): MiniDLNA, Jellyfin,
-  Plex, ...
-- **SMB shares** from a NAS, Samba or a Mac, found by themselves.
-- **Plugins**, bundled:
-  - Radio: *Internet Radio*, *SomaFM*, *Sveriges Radio*
-  - *Podcasts*, *Internet Archive*, *media.ccc.de*, *Art gallery*
-  - TV: *SVT Play*, *TV4 Play* (needs a sign-in), *Pluto TV*, *Riksdagen*
-  - *YouTube*: search, channels and playlists. The most fragile: when
-    YouTube changes, playback breaks until the plugin is updated.
+## Supported media sources
 
-## Getting started
+- Files on the console and on USB drives
+- UPnP/DLNA servers (MiniDLNA, Jellyfin, Plex, Kodi, ...)
+- SMB shares from a NAS, Samba or a Mac
+- Online sources through plugins: internet radio, SomaFM, Sveriges Radio,
+  podcasts, Internet Archive, media.ccc.de, SVT Play, TV4 Play, Pluto TV,
+  Riksdagen, an art gallery and YouTube
 
-Install the package, start jtplay, then:
+YouTube is the fragile one. When YouTube changes, playback breaks until
+the plugin is updated.
 
-1. **Sources** (a tab at the top) lists everything you can play. Select
-   opens or plays; back goes back.
-2. **The options menu** has everything else: Favorites, search, filter,
-   sort, list or grid. Open it with the options button, or with **left**
-   in any list.
-3. **Favorites** keeps what you save. **Home** shows what you left
-   unfinished.
-4. While something plays, **back** shows the menus and it keeps playing.
-   **Hold back** to stop.
+![Browsing](docs/screenshots/browse.png)
 
-## Controls
+## Install
 
-| Button | Controller | Keyboard | Remote | Does |
-|---|---|---|---|---|
-| directions | d-pad | arrows | arrows | move; in a list, left opens options |
-| select | cross | Return | OK | open, play |
-| back | circle | Backspace | back | back; playing: to the menus |
-| options | options | Menu, F4, F10 | options; or hold OK | the options menu |
-| triangle | triangle | T, Tab | | add to / remove from Favorites |
-| square | square | Space | | play / pause; in lists: sort |
+Build the package (see [docs/building.md](docs/building.md)) or take the
+`.pkg` from the latest CI run under Actions, and install it like any other
+homebrew package. Start jtplay from the home screen.
 
-Playing full screen, left and right seek, and up and down jump 5 minutes.
-All buttons, screen by screen: [the guide](docs/guide.md#controls).
+Servers and shares on the network are listed under Sources.
 
-## More
+## Usage
 
-- [docs/guide.md](docs/guide.md): how each screen works, settings, SMB
-  sign-in, TV4 Play sign-in
-- [docs/plugins.md](docs/plugins.md): writing your own plugin
-- [docs/building.md](docs/building.md): building for a PC or the PS4
+D-pad to move, cross to select, circle to go back. The options menu has
+the rest; open it with the options button, or left in a list. Triangle
+adds to Favorites. Square plays/pauses, or changes the sort order in a
+list. Hold back to stop playback.
 
-Your own plugins go in the `plugins` folder the log names at start. They
-load without a restart: press square on Home.
+Video and long audio resume where you left off and are listed under
+Continue watching on Home.
+
+More in [docs/guide.md](docs/guide.md).
+
+![Playing](docs/screenshots/playing.png)
+
+## Plugins
+
+A plugin is a single JavaScript file. Put yours in the `plugins` folder
+the log names at start and press square on Home. See
+[docs/plugins.md](docs/plugins.md).
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE). Icons are from [Lucide](https://lucide.dev)
+(ISC).

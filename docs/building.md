@@ -1,29 +1,23 @@
-# Building jtplay
+# Building
 
-## What it needs
+## Dependencies
 
-- SDL2 and SDL2_image
-- RmlUi 6.2 or later
-- libmpv
-- tinyxml2
-- [QuickJS](https://bellard.org/quickjs/)
-- libcurl and OpenSSL
-- For SMB shares (optional): libsmb2 6 or later, and libmicrodns. Both are
-  in pacbrew. Without them, CMake prints "SMB support: OFF" and builds
-  the rest.
+SDL2, SDL2_image, RmlUi 6.2+, libmpv, tinyxml2, QuickJS, libcurl and
+OpenSSL.
 
-## On a PC
+SMB support is optional and needs libsmb2 6+ and libmicrodns (both in
+pacbrew). Without them CMake prints "SMB support: OFF" and builds the rest.
+
+## PC
 
     cmake -S . -B build && cmake --build build
     ./build/jtplay -a assets
 
-This also builds `jtplay-plugin`, which runs a plugin without the app (see
-[plugins.md](plugins.md#trying-a-plugin-without-the-app)).
+This also builds `jtplay-plugin`, for running plugins without the app (see
+[plugins.md](plugins.md#testing-a-plugin)). If your compiler warns about
+something and the build fails, add `-DJTPLAY_WERROR=OFF`.
 
-If your compiler warns about things the code isn't kept clean of, add
-`-DJTPLAY_WERROR=OFF`.
-
-## For the PS4
+## PS4
 
 With the ps4-homebrew-dev SDK:
 
@@ -31,31 +25,16 @@ With the ps4-homebrew-dev SDK:
     cmake -S . -B build-ps4 -DCMAKE_TOOLCHAIN_FILE=$PS4_HOMEBREW_SDK/toolchain/orbis.cmake
     cmake --build build-ps4
 
-This makes `build-ps4/IV0000-BREW04327_00-JTPLAY0000000000.pkg`.
+The package ends up as `build-ps4/IV0000-BREW04327_00-JTPLAY0000000000.pkg`.
 
-### About the package
+About the package:
 
-- **It is a media app, not a game** (param.sfo category `gdc`). A PS5
-  then hands it the remote's play, pause, stop, previous / next and seek
-  keys, which it keeps from games.
-- **Its files live in the title's download data**, `/download0` (1 GiB).
-  That is where the artwork cache, `settings.ini` and `library.xml` go.
-  Artwork may use up to 512 MiB, so the library always has room.
-- `/download0` is set up by SDL2main, which needs the SDL port's
+- It is a media app, not a game (category `gdc`). That makes a PS5 pass the
+  remote's play, pause, stop and seek keys on to it.
+- Its files (`settings.ini`, `library.xml`, the artwork cache) live in
+  `/download0`. This needs the SDL port's
   `0006-ps4-SDL2main-the-XDG-base-directories-in-download0` patch. Without
   it, files go to `common_temp`, which all homebrew shares.
-- Versions built as a game kept their files in `/temp0`. A media app
-  cannot reach that, so favorites, resume points and settings start over
-  after the switch.
-
-## Icons
-
-The UI's icons come from [Lucide](https://lucide.dev) (ISC licence, see
-`fonts/LICENSE-lucide.txt`).
-
-- `fonts/lucide.ttf` holds only the icons in use, nudged down to sit
-  centred in text.
-- It loads as a fallback font, so an icon is just a character in any
-  string (`src/icons.h`).
-- A plugin names its icon with an emoji; jtplay shows the matching Lucide
-  icon where there is one.
+- Older builds that were set up as a game kept their files in `/temp0`,
+  which a media app cannot read. Favorites and settings start over after
+  upgrading.
