@@ -3,7 +3,7 @@ A media player for jailbroken PS4 and PS5 consoles. Made for the couch: a
 controller or the TV remote is all you need. Most of its code was written
 by claude.ai.
 
-![jtplay](screenshot.jpg)
+![jtplay](screenshot.png)
 
 ## Supported media sources
 - Files on the console
