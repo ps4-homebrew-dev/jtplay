@@ -186,8 +186,6 @@ public:
   double SubtitleScale() const { return sub_scale_; }
   // Dynamic range compression, for watching late without waking the house:
   // quiet dialogue up, explosions down.
-  void SetNightMode(bool on);
-  bool NightMode() const { return night_mode_; }
   // Languages tried first when a file opens, as mpv's alang/slang lists
   // ("swe,eng"); "" = the file's default. A subtitle track in a preferred
   // language is switched on by itself. Applies from the next file.
@@ -290,7 +288,6 @@ private:
   Fit fit_ = Fit::Fit;
   double audio_delay_ = 0.0;
   double sub_scale_ = 1.0;
-  bool night_mode_ = false;
 
   mutable std::mutex tracks_mutex_;
   std::vector<VideoTrackInfo> video_tracks_;

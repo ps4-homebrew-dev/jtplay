@@ -65,7 +65,7 @@ void App::ApplyLanguages() {
 
 // The page under the Settings tab. Built once: the values are read back
 // from the app each time the rows are made, so a setting changed elsewhere
-// (night mode in the playback options) shows as it is.
+// shows as it is.
 void App::BuildSettings(std::vector<ui::SettingsPage::Item>& out) {
   auto language_names = [] {
     std::vector<std::string> names;
@@ -109,11 +109,6 @@ void App::BuildSettings(std::vector<ui::SettingsPage::Item>& out) {
       else
         choose(StepChoice(LanguageIndex(sub_lang_), d, kLanguageCount));
     }});
-  out.push_back({"", "Night mode",
-    "Evens out the volume: quiet dialogue is lifted and loud effects are "
-    "held back, for when the others are asleep.",
-    [this] { return std::string(player_->NightMode() ? "On" : "Off"); },
-    [this](int) { player_->SetNightMode(!player_->NightMode()); SaveSettings(); }});
   out.push_back({"Screen", "Screensaver",
     "Dims the screen to a clock after this long without a button pressed. "
     "Never while something plays.",
@@ -314,8 +309,6 @@ void App::LoadSettings() {
       shuffle_ = value == "1";
     } else if (key == "autoplay") {
       autoplay_ = value != "0";
-    } else if (key == "night_mode") {
-      player_->SetNightMode(value == "1");
     } else if (key == "fit") {
       const int fit = std::atoi(value.c_str());
       if (fit >= 0 && fit < (int)Player::Fit::Count)
@@ -371,7 +364,6 @@ void App::SaveSettings() {
       << "repeat=" << (int)repeat_ << "\n"
       << "shuffle=" << (shuffle_ ? 1 : 0) << "\n"
       << "autoplay=" << (autoplay_ ? 1 : 0) << "\n"
-      << "night_mode=" << (player_->NightMode() ? 1 : 0) << "\n"
       << "fit=" << (int)player_->GetFit() << "\n"
       << "audio_delay=" << player_->AudioDelay() << "\n"
       << "sub_scale=" << player_->SubtitleScale() << "\n"
