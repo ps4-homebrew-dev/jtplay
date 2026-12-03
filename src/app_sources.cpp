@@ -15,7 +15,6 @@ using namespace appdetail;
 // Discovery
 // ---------------------------------------------------------------------------
 
-
 void App::StartDiscovery(browse::Source::Group group,
                          std::function<void()> done) {
   GroupScan& scan = scans_[(int)group];
@@ -25,8 +24,7 @@ void App::StartDiscovery(browse::Source::Group group,
     return;
   scan.running = true;
 
-  // The providers stay put for the app's lifetime, so the worker can take
-  // plain pointers to the ones it needs.
+  // Providers live as long as the app, so the worker can use plain pointers.
   std::vector<browse::Provider*> providers;
   for (const std::unique_ptr<browse::Provider>& p : providers_)
     if (p->SourceGroup() == group)
@@ -44,9 +42,9 @@ void App::StartDiscovery(browse::Source::Group group,
       }
     }
 
-    // What was kept under another key of a source found now goes over to
-    // it: a key made the way it was once, or a drive's in another port.
-    // Here, as it may look at the disk.
+    // What was kept under another key of a found source moves to it: a key in
+    // an old format, or a drive in another port. Done here, as it may touch the
+    // disk.
     for (const browse::SourcePtr& s : sources)
       for (const std::string& former : s->FormerKeys())
         library_.RenameSource(former, s->Key());
@@ -79,8 +77,8 @@ void App::StartDiscovery(browse::Source::Group group,
           discovered_.push_back(std::move(s));
       registry_.Set(discovered_);
 
-      // Remembered, for the list of sources the next time round (and the
-      // name a library item's source goes by while it is not found).
+      // Remembered for the next sources list (and as the name of a library
+      // item's source while it is missing).
       for (const browse::SourcePtr& s : discovered_) {
         if (s->SourceGroup() != group)
           continue;
@@ -94,8 +92,8 @@ void App::StartDiscovery(browse::Source::Group group,
       }
       SaveLibrary();
 
-      // The plugins may have been loaded (or loaded afresh) by this: what
-      // they want on the Settings page is known only now.
+      // Plugins may have been (re)loaded by this: only now are their Settings
+      // page entries known.
       if (group == browse::Source::Group::Plugin) {
         settings_.Reload();
         // A plugins' settings.ini may have brought new values.
@@ -112,7 +110,7 @@ void App::StartDiscovery(browse::Source::Group group,
       std::vector<std::function<void()>> waiting;
       waiting.swap(finished.waiting);
 
-      // (The cards say where they are from once their source is found.)
+      // Cards name their source once it is found.
       if (view_ == View::Home)
         RebuildHome(); // keeps the focus where it was
       else if (OnSourcesList()) {
@@ -126,10 +124,9 @@ void App::StartDiscovery(browse::Source::Group group,
   }, false); // not busy in itself: see DiscoveryShown()
 }
 
-// Sources are looked for at start, behind whatever is on screen: that is
-// only worth the busy dots where it is waited on, the list of sources (a
-// network server takes seconds to answer), or something that is to open
-// once its source is found.
+// Discovery runs at start behind whatever is on screen: the busy dots are only
+// worth showing where it is waited on: the sources list (network servers take
+// seconds), or an item waiting for its source.
 bool App::DiscoveryShown() const {
   for (const GroupScan& scan : scans_)
     if (scan.running && (OnSourcesList() || !scan.waiting.empty()))
@@ -141,10 +138,9 @@ bool App::SourceKnown(const std::string& key) const {
   return registry_.Find(key) != nullptr;
 }
 
-// Local drives and plugins come first: both are found at once (a plugin's
-// discover() only describes its sources). Network servers take seconds of
-// listening for answers, and share the lane: queued first, they would hold
-// the others up.
+// Local drives and plugins first: both are found at once. Network servers take
+// seconds of listening and share the lane, so queued first they would hold the
+// others up.
 void App::SearchAllSources() {
   for (Group group : kGroups)
     StartDiscovery(group);
@@ -155,8 +151,8 @@ void App::OpenKnownSource(const std::string& key, const std::string& name) {
     OpenSource(source);
     return;
   }
-  // Not found (yet): looked for, and opened when it is, unless the user
-  // has moved on meanwhile.
+  // Not found yet: looked for, and opened when found unless the user has moved
+  // on.
   const Group group = browse::GroupOfKey(key);
   ShowToast("Looking for " + name + "...", GroupIcon(group));
   StartDiscovery(group, [this, key, name] {
@@ -173,9 +169,9 @@ void App::OpenKnownSource(const std::string& key, const std::string& name) {
 // The list of sources
 // ---------------------------------------------------------------------------
 
-// Every source remembered, most used first, as folders: one that is found
-// under its root's id as a favorite of it would have (so it shows as one,
-// and its preview is what is in it); one that is not under a stand-in.
+// Every remembered source, most used first, as folders: a found one under its
+// root's id, as a favorite of it would be (so its preview shows its contents);
+// a missing one under a stand-in.
 browse::Listing App::SourcesListing() {
   listed_sources_.clear();
   browse::Listing out;
@@ -188,8 +184,8 @@ browse::Listing App::SourcesListing() {
     e.name = s ? s->Name() : known.name;
     e.description = s ? s->Detail()
       : scan.scanned && !scan.running ? std::string("Not found right now") : known.detail;
-    // Its own picture (as it said the last time it was found, until it is
-    // found again), else what was seen in it.
+    // Its own picture (as last reported, until found again), else artwork seen
+    // in it.
     const std::string logo = s ? s->Image() : known.logo;
     e.image = !logo.empty() ? logo : known.image;
     ListedSource listed;
@@ -245,7 +241,6 @@ void App::OpenSourcesList(const std::string& select_key) {
   path_.clear();
   view_root_ = default_view_;
   SetBrowseTabs(false);
-  // (Under its tab.)
   if (tabs_.empty())
     RebuildHome("sources");
   for (size_t i = 0; i < tabs_.size(); i++) {
@@ -283,7 +278,7 @@ void App::OpenSourcesList(const std::string& select_key) {
 void App::RefreshSourcesList() {
   if (!OnSourcesList())
     return;
-  // On the same one, by its key: one found since is listed under another id.
+  // On the same one, by key: one found since is listed under another id.
   std::string key;
   if (const browse::Entry* e = SelectedEntry())
     if (const ListedSource* listed = ListedSourceOf(*e))
@@ -301,9 +296,9 @@ void App::RefreshSourcesList() {
   RebuildDetail();
 }
 
-// A server that came up and is not listed, or went and is: the network is
-// searched again (once for a burst of them, and not while a search runs).
-// An alive from one listed already, as each sends now and then, is not.
+// A server that appeared unlisted, or vanished while listed: search the network
+// again (once per burst, not during a search). Routine alives from listed
+// servers don't count.
 void App::NoteSsdpNews(double now) {
   std::vector<std::pair<std::string, bool>> news;
   {

@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// URL helpers plus the two requests UPnP needs: fetching a device
-// description and posting a SOAP envelope to a control URL. The transport
-// is net::HttpClient (libcurl), the same one the artwork cache and the
-// plugins use.
-//
-// Media is never fetched through here; playback hands the URL straight to
-// libavformat, which has its own HTTP stack.
+// URL helpers plus the two requests UPnP needs: fetching a device description
+// and posting a SOAP envelope, over net::HttpClient. Media never goes through
+// here: the player opens URLs itself.
 #ifndef UPNP_HTTP_H
 #define UPNP_HTTP_H
 

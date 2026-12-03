@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The 'http' global available to plugin scripts. The transport itself is
-// net::HttpClient (see net/http_client.h), shared with the artwork cache;
-// this is only the QuickJS binding on top of it. Requests are blocking:
-// plugins run on the app's worker threads, which is already where the DLNA
-// source does its blocking I/O. (The prelude wraps what is installed here
-// with a few conveniences; see js_prelude.h.)
+// The 'http' global of plugin scripts: a QuickJS binding over net::HttpClient.
+// Requests block; plugins run on worker threads anyway. The prelude
+// (js_prelude.h) adds conveniences on top.
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -20,14 +17,12 @@ namespace {
 
 using namespace js;
 
-// A plugin listing is metadata, not media; anything this large is a
-// mistake, and the body is held outside the JS heap so the runtime's
-// own memory limit would not catch it.
+// A plugin listing is metadata, not media: anything this large is a mistake,
+// and the body lives outside the JS heap, beyond its limit.
 constexpr size_t kMaxResponseBytes = 8u << 20;
 constexpr long kMaxTimeoutMs = 60000;
-// http.all(): requests in one call, and what their bodies may add up to
-// (they are all held at once, outside the JS heap, before any is handed
-// over).
+// http.all(): requests per call, and their combined body size (all held at once
+// outside the JS heap).
 constexpr int64_t kMaxBatch = 64;
 constexpr size_t kMaxBatchBytes = 24u << 20;
 
@@ -35,7 +30,6 @@ JsPlugin* PluginFor(JSContext* ctx) {
   return static_cast<JsPlugin*>(JS_GetContextOpaque(ctx));
 }
 
-// What a request asks of the response, besides the request itself.
 struct Call {
   net::HttpClient::Request req;
   bool binary = false;
@@ -75,8 +69,8 @@ bool ReadOptions(JSContext* ctx, JSValue options, Call& call) {
 
   req.follow_redirects = FieldBool(ctx, options, "redirect", req.follow_redirects);
 
-  // maxBytes: read at most this much and hand back what came, with
-  // 'truncated' set, instead of failing on a larger response.
+  // maxBytes: read at most this much and return it with 'truncated' set,
+  // instead of failing on a larger response.
   Ref max_bytes(ctx, JS_GetPropertyStr(ctx, options, "maxBytes"));
   if (JS_IsNumber(max_bytes.get())) {
     double n = 0.0;
@@ -116,8 +110,8 @@ bool ReadRequestObject(JSContext* ctx, JSValue object, Call& call) {
   return ReadOptions(ctx, object, call);
 }
 
-// Length of 's' without a UTF-8 sequence cut off at the end, which a
-// truncated body may have.
+// Length of 's' without a UTF-8 sequence cut off at the end, as a truncated
+// body may have.
 size_t Utf8Prefix(const std::string& s) {
   size_t n = s.size();
   size_t back = 0;
@@ -143,8 +137,8 @@ JSValue BuildResponse(JSContext* ctx, const net::HttpClient::Response& res, bool
   JS_SetPropertyStr(ctx, out, "headers", headers);
   JS_SetPropertyStr(ctx, out, "truncated", JS_NewBool(ctx, res.truncated));
 
-  // A text body goes through JS_NewStringLen, which expects UTF-8;
-  // 'binary: true' hands back an ArrayBuffer instead.
+  // A text body goes through JS_NewStringLen, which expects UTF-8; 'binary:
+  // true' gives an ArrayBuffer instead.
   if (binary)
     JS_SetPropertyStr(ctx, out, "body",
                       JS_NewArrayBufferCopy(ctx, (const uint8_t*)res.body.data(),
@@ -156,8 +150,8 @@ JSValue BuildResponse(JSContext* ctx, const net::HttpClient::Response& res, bool
   return out;
 }
 
-// all(): a request that never got an answer, in the shape of one, so the
-// rest of the batch is not lost with it: { ok: false, status: 0, error }.
+// all(): a request that got no answer, shaped like one so the rest of the batch
+// survives: { ok: false, status: 0, error }.
 JSValue BuildFailure(JSContext* ctx, const std::string& url, const std::string& error) {
   JSValue out = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, out, "status", JS_NewInt32(ctx, 0));
@@ -183,7 +177,7 @@ void Rewrite(const JsPlugin* plugin, net::HttpClient::Request& req) {
 constexpr const char* kOutOfTime =
   "http: the plugin's call has run out of time for more requests";
 
-// A request may take no longer than what is left of the call it is made in
+// A request may take no longer than what is left of its call
 // (JsPlugin::kCallWallMs). False when nothing is left.
 bool Bound(JsPlugin* plugin, net::HttpClient::Request& req) {
   const long left = plugin->WallRemainingMs();
@@ -196,8 +190,8 @@ bool Bound(JsPlugin* plugin, net::HttpClient::Request& req) {
   return true;
 }
 
-// Runs 'work' (a blocking transfer) without charging its time to the
-// script watchdog: waiting on a slow server is not a runaway loop.
+// Runs a blocking transfer without charging the script watchdog: waiting on a
+// slow server is not a runaway loop.
 template <typename Work>
 auto Unwatched(JsPlugin* plugin, Work&& work) {
   const auto started = std::chrono::steady_clock::now();
@@ -263,10 +257,9 @@ JSValue HttpPost(JSContext* ctx, JSValue, int argc, JSValue* argv) {
 
 // http.all([url | { url, method, headers, body, ... }, ...])
 //
-// Performs the requests concurrently and returns their responses in the
-// same order. Unlike the calls above, a request that fails in transport
-// does not throw: its place holds { ok: false, status: 0, error }, so one
-// dead server does not cost the answers of the others.
+// Performs the requests concurrently, returning responses in order. A transport
+// failure doesn't throw: its place holds { ok: false, status: 0, error }, so
+// one dead server doesn't cost the other answers.
 JSValue HttpAll(JSContext* ctx, JSValue, int argc, JSValue* argv) {
   JsPlugin* plugin = PluginFor(ctx);
   net::HttpClient* client = plugin ? plugin->Http() : nullptr;
@@ -295,8 +288,8 @@ JSValue HttpAll(JSContext* ctx, JSValue, int argc, JSValue* argv) {
       return JS_ThrowTypeError(ctx, "http.all: request %d is neither a url nor an object",
                                (int)i + 1);
     }
-    // A fair share of what the batch may hold, so one large body cannot
-    // crowd the rest out.
+    // A fair share of the batch limit, so one large body can't crowd out the
+    // rest.
     call.req.max_bytes = std::min({call.req.max_bytes, kMaxResponseBytes,
                                    kMaxBatchBytes / (size_t)std::max<int64_t>(n, 1)});
     Rewrite(plugin, call.req);
@@ -308,7 +301,7 @@ JSValue HttpAll(JSContext* ctx, JSValue, int argc, JSValue* argv) {
   const std::vector<net::HttpClient::Result> results =
     Unwatched(plugin, [&] { return client->PerformAll(requests); });
 
-  // Given up on altogether: nobody is waiting for a partial answer.
+  // Cancelled altogether: nobody waits for a partial answer.
   for (const net::HttpClient::Result& r : results)
     if (!r.ok && r.error == net::kCancelledError)
       return ThrowError(ctx, r.error);

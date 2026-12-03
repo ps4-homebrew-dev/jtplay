@@ -30,8 +30,8 @@ const char* RepeatName(int repeat) {
   return kNames[repeat];
 }
 
-// Index of the next track after the one with id 'current' in 'direction',
-// wrapping around; 'current' not found counts as before the first.
+// The next track after id 'current' in 'direction', wrapping; an unknown
+// 'current' counts as before the first.
 template <typename T>
 size_t NextTrack(const std::vector<T>& tracks, int current, int direction) {
   size_t i = 0;
@@ -44,9 +44,8 @@ size_t NextTrack(const std::vector<T>& tracks, int current, int direction) {
 
 } // namespace
 
-// The focus onto the buttons of the bar (or of the now-playing card),
-// which select asks for; the bar comes with it, and stays until back
-// sends it away (see App::Update).
+// Focuses the buttons of the bar (or the now-playing card), as select asks; the
+// bar comes along and stays until back (see App::Update).
 void App::ShowControls() {
   info_deadline_ = Now() + kWatchInfoSec;
   info_stay_ = true;
@@ -54,10 +53,9 @@ void App::ShowControls() {
   FocusControls(true);
 }
 
-// The bar, for a while (longer): back to full screen, a pause, a track
-// picked with a remote's key, the options key. Up already, it is left as it is, a while longer
-// (and if select brought it up, it stays). The focus is left where it is,
-// which with the bar away is not on its buttons, so the keys go on
+// Shows the bar for a while: back to full screen, a pause, a track picked with
+// a remote's key, the options key. Already up, it stays a while longer (or for
+// good, if select brought it). The focus stays off its buttons, so keys keep
 // steering playback.
 void App::PeekWatchInfo() {
   info_deadline_ = Now() + kWatchInfoSec;
@@ -66,8 +64,8 @@ void App::PeekWatchInfo() {
   Set("info_visible", bind_info_visible_, true);
 }
 
-// Away with the bar, and the focus off its buttons. (The now-playing card
-// stays; only the focus goes.)
+// Hides the bar and takes the focus off its buttons (the now-playing card
+// stays).
 void App::HideWatchInfo() {
   info_stay_ = false;
   Set("info_visible", bind_info_visible_, false);
@@ -83,9 +81,9 @@ void App::ShowSeek() {
   Set("seekbar_visible", bind_seekbar_visible_, true);
 }
 
-// One step of a seek, back (-1) or on (+1). A run of them in one direction
-// (a held button, a button pressed again and again) speeds up: 10 s steps
-// at first, then 30 s, a minute, two, five. 'large': five minutes at once.
+// One seek step, back (-1) or on (+1). A run in one direction (held or
+// repeated) speeds up: 10 s steps, then 30 s, a minute, two, five. 'large':
+// five minutes at once.
 void App::SeekStep(int sign, bool large) {
   if (!player_->CanSeek())
     return;
@@ -98,8 +96,7 @@ void App::SeekStep(int sign, bool large) {
   seek_run_++;
   const int64_t delta = sign * step_s * 1000000;
   player_->SeekRelative(delta);
-  // How far this run of presses has jumped, Kodi style ("+30 s"), in a
-  // bubble that rides on the knob.
+  // How far this run has jumped, Kodi style ("+30 s"), in a bubble on the knob.
   seek_accum_us_ += delta;
   seek_bubble_until_ = Now() + 1.5;
   const int64_t secs = std::llabs(seek_accum_us_) / 1000000;
@@ -125,8 +122,8 @@ void App::UpdateWatchOverlay() {
     watch_last_seekable_ = player_->CanSeek();
   }
 
-  // Only worth drawing while it runs ahead of the position, i.e. for a
-  // network stream that is still filling its cache.
+  // Only worth drawing while ahead of the position, i.e. a network stream still
+  // filling its cache.
   int64_t buffered = player_->BufferedUs();
   if (buffered <= pos || dur <= 0)
     buffered = 0;
@@ -147,13 +144,12 @@ void App::UpdateWatchOverlay() {
   Set("watch_paused", bind_watch_paused_, player_->IsPaused());
   Set("watch_seekable", bind_watch_seekable_, player_->CanSeek());
 
-  // The labels of the streams actually being decoded, so they follow a
-  // track switch.
+  // The labels of the streams being decoded, following track switches.
   Set("watch_vtrack", bind_watch_vtrack_, player_->CurrentVideoLabel());
   Set("watch_atrack", bind_watch_atrack_, player_->CurrentAudioLabel());
 
-  // The song a station says is on, or a file's own tags; not when that is
-  // what the title already reads.
+  // The song a station announces, or a file's tags; not when the title already
+  // reads that.
   {
     Rml::String title = player_->StreamTitle();
     if (title == bind_watch_name_ || title == playing_.name)
@@ -161,7 +157,6 @@ void App::UpdateWatchOverlay() {
     Set("watch_stream_title", bind_watch_stream_title_, title);
   }
 
-  // What plays after this one, for the "Up next" line.
   Rml::String next;
   if ((bind_watch_audio_ || autoplay_) && repeat_ != Repeat::One) {
     const int i = NeighborIndex(+1);
@@ -194,9 +189,9 @@ void App::UpdateWatchOverlay() {
   UpdateUpNext(pos, dur);
 }
 
-// The last seconds of an episode: a card with what comes next and a
-// countdown, Netflix style. Select plays it at once, back dismisses it (and
-// then the player stops at the end rather than going on).
+// An episode's last seconds: a card with what comes next and a countdown,
+// Netflix style. Select plays it at once; back dismisses it, and the player
+// then stops at the end.
 void App::UpdateUpNext(int64_t pos, int64_t dur) {
   bool show = false;
   if (bind_fullscreen_ && !bind_watch_audio_ && autoplay_ && !upnext_dismissed_ &&
@@ -257,10 +252,9 @@ void App::CycleSubtitleTrack(int direction, bool toast) {
 // Playback controls
 // ---------------------------------------------------------------------------
 //
-// A row of buttons in the info bar (and on the now-playing card): previous,
-// play / pause, next, stop; audio and subtitles where there is a choice;
-// shuffle, repeat. The focus follows a button, not a position: buttons
-// come and go with what plays.
+// A row of buttons in the info bar and on the now-playing card: previous,
+// play/pause, next, stop; audio and subtitles where there is a choice; shuffle,
+// repeat. The focus follows a button, not a position, as buttons come and go.
 
 void App::UpdateControls() {
   if (!bind_fullscreen_)
@@ -270,8 +264,8 @@ void App::UpdateControls() {
                  bool gap = false) {
     buttons.push_back({(int)control, icon, on, dim, gap});
   };
-  // Previous and next (item: chapters are L1 / R1) are always there, so
-  // the others keep their place; with nowhere to go they are dimmed.
+  // Previous and next (items; chapters are L1/R1) are always there so the
+  // others keep their place; dimmed with nowhere to go.
   add(Control::Previous, icon::kPrevious, false, NeighborIndex(-1) < 0);
   add(Control::PlayPause, player_->IsPaused() ? icon::kPlay : icon::kPause);
   add(Control::Next, icon::kNext, false, NeighborIndex(+1) < 0);
@@ -296,13 +290,13 @@ void App::UpdateControls() {
 }
 
 void App::FocusControls(bool on) {
-  // On play / pause: where select is what it is without the bar.
+  // On play/pause: where select acts as it does without the bar.
   controls_.Focus(on, (int)Control::PlayPause);
   if (bind_watching_)
     UpdateControls();
 }
 
-// What the button in focus is, and where it stands: "Subtitles  ·  Off".
+// The focused button and its state: "Subtitles · Off".
 std::string App::ControlLabel(Control control) const {
   auto with = [](const char* what, const std::string& value) {
     return value.empty() ? std::string(what) : std::string(what) + "  ·  " + value;
@@ -351,9 +345,8 @@ void App::ActivateControl(Control control) {
   case Control::Stop:
     StopPlayback();
     break;
-  // Tracks are picked from a list of them all, on the one that is on:
-  // stepping through six audio tracks to hear which is which takes a
-  // reload of each.
+  // Tracks are picked from a list, starting on the current one: stepping
+  // through six audio tracks takes a reload each.
   case Control::Audio: {
     const std::vector<AudioTrackInfo> tracks = player_->AudioTracks();
     std::vector<std::string> labels;
@@ -392,9 +385,8 @@ void App::ActivateControl(Control control) {
   }
 }
 
-// Keys with the focus on the controls (select put it there). Any of them
-// tells the bar that somebody is there: it, and the focus, stay a while
-// longer.
+// Keys while the controls are focused. Any key keeps the bar and its focus a
+// while longer.
 bool App::HandleKeyControls(int key) {
   if (controls_.Empty())
     return false;
@@ -412,8 +404,8 @@ bool App::HandleKeyControls(int key) {
     const Control control = (Control)controls_.Selected();
     const bool resume = control == Control::PlayPause && player_->IsPaused();
     ActivateControl(control);
-    // Playing on from a pause: the bar has done what it was up for, and
-    // goes by itself, as when an item starts.
+    // Resumed from a pause: the bar has done its job and goes by itself, as
+    // when an item starts.
     if (resume && FullscreenPlayback()) {
       UpdateControls();
       info_deadline_ = Now() + kWatchInfoSec;
@@ -423,7 +415,6 @@ bool App::HandleKeyControls(int key) {
   } else if (!controls_.HandleKey(key)) {
     return false;
   }
-  // (Stop, or the end of the queue, has left the player.)
   if (FullscreenPlayback()) {
     info_deadline_ = Now() + kWatchInfoSec;
     UpdateControls();

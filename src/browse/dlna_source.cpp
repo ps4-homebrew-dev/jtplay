@@ -39,8 +39,8 @@ Entry::Type TypeOf(const upnp::DidlObject& o) {
   return Entry::Type::Other;
 }
 
-// DIDL scatters its metadata over half a dozen elements; the entry has one
-// description line, so pick the ones a viewer actually reads.
+// DIDL scatters metadata over half a dozen elements; the entry has one
+// description line, so pick what a viewer reads.
 std::string DescriptionOf(const upnp::DidlObject& o) {
   std::string desc;
   auto add = [&desc](const std::string& value) {
@@ -115,7 +115,6 @@ bool DlnaSource::Browse(const std::string& id, Listing& out,
 
 namespace {
 
-// A cursor is where the next page starts, as a number.
 bool ParseCursor(const std::string& cursor, uint32_t& start, std::string& error) {
   start = 0;
   if (cursor.empty())
@@ -132,10 +131,9 @@ bool ParseCursor(const std::string& cursor, uint32_t& start, std::string& error)
 
 } // namespace
 
-// In pages of up to a thousand: most folders in one, while one of every
-// song on the server comes a page at a time ("Load more") rather than cut
-// off at some count without a word. A page that breaks off part-way shows
-// what came, and Load more asks for the rest again.
+// Pages of up to a thousand: most folders fit one, while "all songs" comes a
+// page at a time ("Load more") rather than cut off silently. A page broken off
+// part-way shows what came, and Load more retries.
 bool DlnaSource::BrowsePage(const std::string& id, const std::string& cursor, Listing& out,
                             std::string& next, std::string& error) {
   uint32_t start = 0, more = 0;
@@ -152,9 +150,8 @@ bool DlnaSource::BrowsePage(const std::string& id, const std::string& cursor, Li
 // ---------------------------------------------------------------------------
 // Search
 //
-// Two ways: the server's own Search, where it can look by title; and on
-// any other server, its folders under the one on screen, looked through
-// here within limits.
+// Either the server's own Search, where it can search titles, or a bounded walk
+// of the folders under the one on screen.
 // ---------------------------------------------------------------------------
 
 namespace {
@@ -164,21 +161,21 @@ bool Matches(const upnp::DidlObject& o, const std::vector<std::string>& words) {
   return MatchesWords(o.title + "\n" + o.artist + "\n" + o.album, words);
 }
 
-// The walk of the folders of a server that cannot search.
+// Limits of the folder walk for servers that cannot search.
 constexpr size_t kWalkMaxFolders = 60;
 constexpr size_t kWalkMaxObjects = 6000;
 constexpr int kWalkMaxDepth = 4;
 constexpr auto kWalkMaxTime = std::chrono::seconds(15); // started by then
 
-// More hits than this is a query too short to be of use.
+// More hits than this means a query too short to be useful.
 constexpr size_t kMaxHits = 500;
 
 } // namespace
 
 bool DlnaSource::CanSearch(const std::string& folder_id) const {
-  // From a folder, any server: its folders are walked. From the top only
-  // where the server searches itself: a walk of all of it would be slow,
-  // and a search of every source at once must not wait on that.
+  // From a folder, any server: walk it. From the top only where the server
+  // searches itself: walking everything would be slow, and a search of all
+  // sources must not wait for it.
   return upnp::CanSearchTitles(server_) || folder_id != RootId();
 }
 
@@ -224,8 +221,8 @@ bool DlnaSource::SearchPage(const std::string& folder_id, const std::string& que
   return true;
 }
 
-// Breadth first from 'folder', so what is near comes first, until one of
-// the limits is reached.
+// Breadth first from 'folder', so near results come first, until a limit is
+// reached.
 bool DlnaSource::WalkSearch(const std::string& folder, const std::vector<std::string>& words,
                             upnp::BrowseResult& hits, std::string& error) {
   const auto deadline = std::chrono::steady_clock::now() + kWalkMaxTime;
@@ -276,14 +273,11 @@ void DlnaSource::Take(const upnp::BrowseResult& result, Listing& out) {
   }
 }
 
-// The URL in an entry is whatever the server announced when it was listed.
-// For an item picked from a fresh listing that is as good as any, but one
-// that comes back from the library (Continue watching, Favorites) was listed
-// in an earlier session, and servers readily change host, port or path
-// between runs (DHCP, a random listening port, a rescanned database). Ask
-// the server again for the object's current URL, unless it was listed with
-// that very URL a short while ago; the saved one is only the fallback for a
-// server that cannot answer.
+// An entry's URL is what the server announced when listed. Entries from the
+// library (Continue watching, Favorites) may be from an earlier session, and
+// servers change host, port or path between runs (DHCP, a random port, a
+// rescan). So ask the server for the current URL, unless it was listed with
+// that URL shortly before; the saved one is only the fallback.
 bool DlnaSource::Resolve(const Entry& entry, Playable& out, std::string& error) {
   {
     std::lock_guard<std::mutex> lock(listed_mutex_);
@@ -312,7 +306,6 @@ bool DlnaSource::Resolve(const Entry& entry, Playable& out, std::string& error) 
 DlnaProvider::DlnaProvider(int discovery_wait_ms)
   : discovery_wait_ms_(discovery_wait_ms) {}
 
-
 bool DlnaProvider::Discover(std::vector<SourcePtr>& out, std::string& error) {
   std::vector<upnp::SsdpResult> found =
     upnp::SsdpSearch(discovery_wait_ms_, error);
@@ -324,8 +317,8 @@ bool DlnaProvider::Discover(std::vector<SourcePtr>& out, std::string& error) {
     upnp::MediaServer server;
     std::string derr;
     if (upnp::DescribeServer(r.location, server, derr)) {
-      // Asked once, here on the worker: the app asks CanSearch() on the
-      // main thread, where nothing may wait for the network.
+      // Asked once, here on the worker: CanSearch() runs on the main thread,
+      // which may not wait for the network.
       std::string serr;
       if (!upnp::SearchCapabilities(server, server.search_caps, serr))
         server.search_caps.clear();
@@ -333,8 +326,8 @@ bool DlnaProvider::Discover(std::vector<SourcePtr>& out, std::string& error) {
     }
   }
 
-  // The same server can answer on several interfaces with different
-  // LOCATIONs but one UDN.
+  // A server answering on several interfaces has different LOCATIONs but one
+  // UDN.
   std::sort(servers.begin(), servers.end(),
     [](const upnp::MediaServer& a, const upnp::MediaServer& b) {
       return a.udn < b.udn;

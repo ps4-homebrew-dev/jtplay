@@ -98,9 +98,8 @@ public:
 		}
 
 		Rml::TextureHandle texture_handle = RenderInterface_GL3::GenerateTexture({pixels, pixels_byte_size}, texture_dimensions);
-		// jtplay (from tvhp): images from files (covers, fanart, photos) are
-		// often drawn far smaller than they are; font atlases and the like
-		// don't come this way.
+		// jtplay (from tvhp): images from files (covers, fanart, photos) are often
+		// drawn far smaller than they are.
 		GenerateMipmaps(texture_handle);
 
 		DestroySurface(surface);
@@ -121,10 +120,9 @@ struct BackendData {
 	SDL_Window* window = nullptr;
 	SDL_GLContext glcontext = nullptr;
 
-	// jtplay: the backbuffer's size. On the consoles it is the screen's,
-	// 3840x2160 where the console drives a 4K output, whatever the window's
-	// size says (always 1920x1080): the document stays 1920x1080, and only
-	// the video underneath is drawn at the full size.
+	// jtplay: the backbuffer's size: 3840x2160 where a console drives 4K, whatever
+	// the window says (always 1920x1080). The document stays 1920x1080; only the
+	// video underneath is drawn at full size.
 	int output_width = 0;
 	int output_height = 0;
 

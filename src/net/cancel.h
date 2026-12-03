@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Giving up on blocking work. Whoever starts a request that may block (a
-// browse, a search, the resolve before playback) makes a token and keeps
-// it; the thread doing the work puts it in scope, and everything that waits
-// underneath (an HTTP transfer, a running plugin script) asks Cancelled()
-// now and then and unwinds with an error once it says yes.
+// browse, a search, the resolve before playback) makes a token and keeps it;
+// the worker thread puts it in scope, and everything waiting underneath (an
+// HTTP transfer, a plugin script) polls Cancelled() and unwinds with an error
+// once it says yes.
 //
-// The token rides on the thread rather than through every signature in
-// between: what is cancelled is "whatever this thread is doing for that
-// request", and the layers in between (a Source, a plugin's script) have
-// nothing to add to it.
+// The token rides on the thread rather than through every signature: the layers
+// in between (a Source, a plugin) have nothing to add to it.
 #ifndef NET_CANCEL_H
 #define NET_CANCEL_H
 

@@ -16,7 +16,7 @@ using namespace appdetail;
 namespace {
 
 // Progress is remembered for video, and for audio long enough to be an
-// audiobook or a podcast rather than a song.
+// audiobook or podcast rather than a song.
 constexpr int64_t kMinResumableAudioSec = 20 * 60;
 // Positions this close to the start are not worth resuming from...
 constexpr int64_t kMinResumeSec = 30;
@@ -55,7 +55,7 @@ bool App::IdentifyIn(const browse::Entry& entry, const browse::SourcePtr& source
 std::string App::ArtUri(const browse::Entry& entry) const {
   if (!entry.image.empty())
     return entry.image;
-  // A source pinned before its picture was kept with it: as it is now.
+  // A source pinned before its picture was kept: as it is now.
   if (entry.IsFolder())
     return SourceFavoriteArt(entry);
   library::Ref ref;
@@ -72,8 +72,7 @@ library::Ref App::SourceRef(const browse::SourcePtr& source) const {
   ref.entry.type = browse::Entry::Type::Folder;
   ref.entry.name = source->Name();
   ref.entry.description = source->Detail();
-  // Its picture, as on the list of sources: its own logo, else artwork
-  // seen in it.
+  // Its picture as on the sources list: its own logo, else artwork seen in it.
   ref.entry.image = source->Image();
   library::KnownSource known;
   if (ref.entry.image.empty() && library_.FindKnownSource(ref.source_key, known))
@@ -87,9 +86,9 @@ std::string App::SourceFavoriteArt(const browse::Entry& entry, bool* logo) const
   std::string key, id;
   if (!entry.IsFolder() || !library::DecodeId(entry.id, key, id))
     return {};
-  // Its top folder: by the source's root id once it is found; until then,
-  // by the name the library knows it by. A saved search of it shows it too
-  // (what it searches is said by its name).
+  // Its top folder: by the root id once found, until then by the name the
+  // library knows. A saved search of it shows it too (its name says what it
+  // searches).
   library::KnownSource known;
   const bool remembered = library_.FindKnownSource(key, known);
   std::string folder, query;
@@ -133,7 +132,6 @@ void App::SetWatched(const browse::Entry& entry, bool watched) {
 }
 
 void App::RecordRecent() {
-  // Never got going: nothing to come back to.
   if (!playing_identified_ || watch_last_pos_us_ < 0)
     return;
   library_.AddRecent(playing_ref_);
@@ -147,16 +145,16 @@ void App::RecordProgress(bool final, bool ended) {
     RecordRecent();
   const int64_t dur = watch_last_dur_us_ / 1000000;
   const int64_t pos = ended ? dur : watch_last_pos_us_ / 1000000;
-  // Live streams and things that cannot seek have nothing to resume.
+  // Live streams and unseekable ones have nothing to resume.
   if (!watch_last_seekable_ || dur <= 0 || pos < 0)
     return;
   const browse::Entry& e = playing_ref_.entry;
   if (!e.IsVideo() && !(e.IsAudio() && dur >= kMinResumableAudioSec))
     return;
 
-  // A video without artwork of its own gets the frame it was stopped on,
-  // so its Continue watching card shows where it left off. One file per
-  // item and position: the thumbnail cache keys on the name.
+  // A video without art of its own gets the frame it stopped on, so its
+  // Continue watching card shows where it left off. One file per item and
+  // position: the thumbnail cache keys on the name.
   const bool own_art = !playing_ref_.entry.image.empty() &&
                        !IsSnapshot(playing_ref_.entry.image);
   auto drop_snapshot = [&] {
@@ -180,8 +178,8 @@ void App::RecordProgress(bool final, bool ended) {
       const std::string path = cache_dir_ + "/snap-" + name;
       const library::Ref ref = playing_ref_;
       const std::string was = ref.entry.image;
-      // The frame on disk: it becomes the card's artwork in place of the
-      // last one (unless the item has changed meanwhile), which goes.
+      // The frame is on disk: it replaces the card's previous snapshot (unless
+      // the item changed meanwhile).
       auto apply = [this, ref, was, path] {
         const std::string image = "file://" + path;
         if (!library_.ReplaceResumeImage(ref.source_key, ref.entry.id, was, image)) {
@@ -194,10 +192,9 @@ void App::RecordProgress(bool final, bool ended) {
           playing_ref_.entry.image = image;
         SaveLibrary();
       };
-      // On the playback lane: mpv encodes the frame there, not in this
-      // frame of the UI (a JPEG of a 4K picture is a good part of a
-      // second on a console), and still before the stop or the next open
-      // posted after this. With the lanes stopped (quitting), here.
+      // On the playback lane: mpv encodes there rather than in a UI frame (a 4K
+      // JPEG takes a good part of a second on a console), and still before any
+      // stop or open posted later. With the lanes stopped (quitting), here.
       const bool posted = lanes_[(int)Lane::Playback].Post([this, path, apply] {
         if (player_->Snapshot(path))
           Reply(apply);
@@ -205,8 +202,8 @@ void App::RecordProgress(bool final, bool ended) {
       if (!posted && player_->Snapshot(path))
         apply();
     }
-    // The folder it plays from, on it (moving on through the folder, on
-    // the one it has moved on to).
+    // The folder it plays from, positioned on it (or on the item it has moved
+    // on to).
     if (!playing_place_.empty()) {
       std::vector<library::PlaceLevel> place = playing_place_;
       place.back().selected = playing_.id;
@@ -216,8 +213,8 @@ void App::RecordProgress(bool final, bool ended) {
   } else {
     return; // barely started: leave whatever was recorded before
   }
-  // On disk at the end, and every minute along the way, so a crash or a
-  // console switched off mid-film still finds its place.
+  // To disk at the end and every minute along the way, so a crash or power-off
+  // mid-film keeps its place.
   const double now = Now();
   if (final || now - library_saved_at_ > 60.0) {
     library_saved_at_ = now;
@@ -230,14 +227,14 @@ void App::OnLibraryChanged() {
   if (view_ != View::Browse)
     return;
 
-  // A folder of favorites: listed again, here and now (favorites moved,
-  // added or removed, folders made, renamed or deleted).
+  // A favorites folder is listed again at once (favorites moved, added or
+  // removed, folders made, renamed or deleted).
   if (InFavoritesTree()) {
     RefreshFavoritesLevel();
     return;
   }
-  // A library view lists the library itself, so it is listed again; but
-  // not under a playing item, whose neighbors would move around.
+  // A library view lists the library itself, so it is listed again; but not
+  // under a playing item, whose neighbours would shift.
   const bool library_view = current_source_ &&
     (current_source_ == favorites_source_ || current_source_ == continue_source_);
   if (library_view && path_.size() == 1 && !bind_watching_ && !launch_request_) {
@@ -253,7 +250,7 @@ void App::OnLibraryChanged() {
 // ---------------------------------------------------------------------------
 
 void App::UpdateScreensaver(double now) {
-  // Anything playing, audio included, means someone is using the app.
+  // Anything playing, audio included, means the app is in use.
   const bool media_playing =
     (bind_watching_ && !player_->IsPaused()) ||
     (photos_.IsOpen() && photos_.Playing());
@@ -270,7 +267,7 @@ void App::UpdateScreensaver(double now) {
     saver_moved_at_ = 0.0;
   }
 
-  // Drift, so nothing stays burnt into one spot of the panel.
+  // Drift, so nothing burns into one spot of the panel.
   if (now - saver_moved_at_ > kScreensaverMoveSec) {
     saver_moved_at_ = now;
     const int x = 96 + std::rand() % (1920 - 2 * 96 - 760);

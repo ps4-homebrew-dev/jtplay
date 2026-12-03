@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The time https certificates are judged by. A console kept offline (as a
-// jailbroken PS4 often is) can have its clock days off, and then every
-// valid certificate looks expired or not valid yet. The servers know the
-// time: HttpClient learns how far off this clock is from their Date
-// headers (see http_client.cpp), and checks certificates by that.
+// jailbroken PS4 often is) can be days off, making every valid certificate look
+// expired or not yet valid. HttpClient learns the skew from servers' Date
+// headers (see http_client.cpp) and checks certificates by that.
 #ifndef NET_CLOCK_H
 #define NET_CLOCK_H
 
@@ -22,11 +21,10 @@ constexpr int64_t kToleranceSec = 60;
 
 inline int64_t Now() { return (int64_t)std::time(nullptr) + skew.load(); }
 
-// No time learned from a server may be before this program was built (nor
-// absurdly far after): the Date header that a clock is set by may come over
-// a connection whose certificate could not be checked yet (that is the
-// point), so whoever sits on the network could otherwise wind the clock
-// back to when a stolen, long expired certificate was still valid.
+// No learned time may be before this build (nor absurdly after): the Date
+// header may come over a connection whose certificate couldn't be checked yet,
+// so an attacker could otherwise wind the clock back to when a stolen, long
+// expired certificate was valid.
 #ifdef JTPLAY_BUILD_EPOCH
 constexpr int64_t kEarliest = JTPLAY_BUILD_EPOCH;
 #else

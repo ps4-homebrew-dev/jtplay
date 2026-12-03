@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Playback on screen: starting and stopping, full screen or behind the
-// menus, and the keys. The info bar is in app_infobar.cpp, what plays next
-// in app_queue.cpp.
+// Playback on screen: starting and stopping, full screen or behind the menus,
+// and the keys. The info bar is in app_infobar.cpp, what plays next in
+// app_queue.cpp.
 //
-// Keys steer playback directly (left / right seek, up / down seek further)
-// until select puts the focus on the bar's buttons; back takes it off.
-// Back again leaves full screen without stopping, as in Kodi: the menus
-// come back over the video while it plays on. Triangle returns to it.
-//
-// The info bar comes up on a pause, on playing on and with options, and
-// goes after a while without a key. Brought up by select, for its buttons,
-// it stays until back.
+// Keys steer playback directly (left/right seek, up/down seek further) until
+// select focuses the bar's buttons; back takes the focus off. Back again leaves
+// full screen without stopping, as in Kodi: the menus come back over the
+// playing video. Triangle returns to it.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -27,8 +23,7 @@
 
 using namespace appdetail;
 
-// Plays an item, offering to pick up where it was left off. The question
-// is a small dialog in the middle of the screen, Kodi style.
+// Plays an item, asking (Kodi style) whether to resume.
 void App::PlayEntry(const browse::Entry& entry, bool resume) {
   // The item that plays behind the menus: back to it rather than start it
   // over.
@@ -64,7 +59,6 @@ void App::PlayEntry(const browse::Entry& entry, bool resume) {
       [this, entry, at](int) { Launch(entry, at); }});
     menu_.Add({"Play from beginning", nullptr,
       [this, entry](int) { Launch(entry, 0); }});
-    // Where it was left, of how long, when the length is known.
     if (p.duration > at)
       menu_.ShowDialog(0, FormatTime(at * 1000000) + " of " + FormatTime(p.duration * 1000000) +
                        "  ·  " + FormatTime((p.duration - at) * 1000000) + " left",
@@ -76,15 +70,12 @@ void App::PlayEntry(const browse::Entry& entry, bool resume) {
   Launch(entry, 0);
 }
 
-// Starts an item. Nothing about the UI changes here: the browse list stays
-// up -- and with it the topbar busy indicator -- until the worker reports
-// that the player is running. Entering watch mode any earlier hides the
-// shell, and with it the only sign of life, for as long as the resolve and
-// the open take, which on a remote source is most of the wait.
+// Starts an item. The UI stays as it is, busy indicator included, until the
+// worker reports the player running: entering watch mode earlier would hide the
+// only sign of life for the whole resolve and open.
 void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_queue) {
   CancelLaunch();
-  // Whatever is playing now is about to be replaced: remember how far it
-  // got while the player still knows.
+  // About to be replaced: record its progress while the player knows it.
   if (bind_watching_)
     RecordProgress(true);
 
@@ -97,9 +88,8 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
   // anything chosen from the menus starts full screen.
   launch_behind_ = from_queue && bind_watching_ && !bind_fullscreen_;
 
-  // Chosen from the menus: its folder, as listed, becomes the play queue
-  // once it plays (an item from elsewhere, a card at home, is a queue of
-  // its own).
+  // Chosen from the menus: its folder becomes the play queue once it plays (an
+  // item from elsewhere, like a home card, is a queue of its own).
   const browse::SourcePtr source = from_queue ? queue_.source : current_source_;
   if (!from_queue) {
     launch_queue_ = PlayQueue{current_source_, std::string(), browse::Listing{entry}};
@@ -110,8 +100,8 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
       for (const browse::Entry& e : level.entries) {
         if (e.id == entry.id) {
           launch_queue_ = QueueOf(level);
-          // And where that folder is, to be back in it to resume (a
-          // folder of a source, or under a favorite; not search results).
+          // And where that folder is, to return there on resume (not for search
+          // results).
           std::vector<library::PlaceLevel> place = CurrentPlace();
           if (current_source_ && place.size() == path_.size() &&
               (current_source_ == favorites_source_ || !LibraryView(current_source_))) {
@@ -127,8 +117,8 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
   library::Ref ref;
   const bool identified = IdentifyIn(entry, source, ref);
 
-  // Resolve and open on the worker: a source with expiring URLs mints one
-  // here, as late as possible, and both steps may block on the network.
+  // Resolve and open on the worker: both may block on the network, and expiring
+  // URLs are minted as late as possible.
   const browse::Entry item = entry;
   const uint32_t request = launch_request_;
   const net::CancelToken cancel = launch_cancel_;
@@ -137,16 +127,15 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
     browse::Playable playable;
     playable.uri = item.uri;
     bool ok;
-    // Over the open as well as the resolve: the player gives up on an open
-    // once this is cancelled, even one that had not begun when it was.
+    // Covers the open too: the player gives up on an open once this is
+    // cancelled, even one not yet begun.
     net::CancelScope scope(cancel);
     if (source) {
       ok = !net::Cancelled() && source->Resolve(item, playable, error);
     } else {
       ok = !playable.uri.empty();
     }
-    // Given up on while resolving: the player is left as it is, with
-    // whatever it plays (opening would have stopped that first).
+    // Cancelled while resolving: the player keeps whatever it plays.
     if (ok && cancel->load()) {
       ok = false;
       error = net::kCancelledError;
@@ -166,17 +155,16 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
 
     Reply([this, request, ok, error, ref, identified] {
       if (!launch_request_ || request != launch_request_) {
-        // Abandoned while it was opening (back, or another item started).
-        // If it did open, take it down again rather than showing it --
-        // unless a launch after it has opened since (the lane runs them in
-        // order): that one replaced it already, and plays.
+        // Abandoned while opening (back, or another item started). If it opened
+        // anyway, take it down, unless a later launch has opened since (the
+        // lane runs them in order) and replaced it already.
         if (ok)
           PostTask(Lane::Playback, [this, request] {
             if (opened_launch_ == request)
               player_->Stop();
           }, false);
-        // Cancelled outright, from the menus over something playing, after
-        // the player had let that go to open this one: nothing plays now.
+        // Cancelled from the menus over something playing, after the player let
+        // that go: nothing plays now.
         if (!launch_request_ && bind_watching_ && (ok || !player_->IsPlaying()))
           StopPlayback();
       } else if (!ok) {
@@ -185,14 +173,13 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
         const bool queued = launch_from_queue_;
         const browse::Entry failed = launch_entry_;
         CancelLaunch();
-        // Chosen from the menus over something playing, and it never got
-        // as far as the player (which stops what it plays only to open the
-        // next): what was playing plays on.
+        // Chosen from the menus over something playing, and it never reached
+        // the player: what was playing plays on.
         if (bind_watching_ && !queued && player_->IsPlaying())
           return;
-        // Moving through a folder from the player: whatever was playing has
-        // been stopped for this one, so carry on past it (as a playlist
-        // skips a broken entry) or leave the player when the folder ends.
+        // Moving through a folder from the player: the previous item was
+        // stopped for this one, so skip past it (as a playlist skips a broken
+        // entry), or leave the player at the end of the folder.
         if (bind_watching_) {
           playing_ = failed;
           // Shuffle and repeat-all never run out of neighbours; a folder
@@ -204,7 +191,6 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
           }
         }
       } else {
-        // The player is running: only now is there anything to look at.
         playing_ = launch_entry_;
         launch_failures_ = 0;
         playing_ref_ = ref;
@@ -221,8 +207,8 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
         const bool behind = launch_behind_;
         CancelLaunch();
         EnterWatch(playing_, !behind);
-        // The last of what is listed: the next page on its way already, so
-        // that what follows it (and "Up next") is there when it ends.
+        // The last listed item: fetch the next page now, so what follows (and
+        // "Up next") is there when it ends.
         queue_more_empty_ = 0;
         if (NeighborIndex(+1) < 0)
           QueueLoadMore(false);
@@ -231,13 +217,11 @@ void App::Launch(const browse::Entry& entry, int64_t start_seconds, bool from_qu
   });
 }
 
-// Cancelling stops us caring about the result, and asks the player to give
-// up on an open in progress. If the open got through anyway, Update() throws
-// the result away and stops the stream again.
+// Drops interest in the result and asks the player to abandon an open in
+// progress. If the open got through anyway, Update() stops it again.
 void App::CancelLaunch() {
   if (!launch_request_)
     return;
-  // Frees the lane from a slow resolve or open rather than letting it run on.
   net::Cancel(launch_cancel_);
   launch_cancel_.reset();
   player_->AbortOpen();
@@ -280,10 +264,9 @@ void App::EnterWatch(const browse::Entry& entry, bool fullscreen) {
     model_.DirtyVariable("chapter_marks");
   }
   RefreshImageBindings();
-  // The top bar shows the new item for a moment, and goes by itself,
-  // however the item came to play (audio: its card, always up). Unless it
-  // came from the bottom bar's buttons: that stays, the focus where it was
-  // ("next", pressed again, is the one after), and goes by itself too.
+  // The top bar shows the new item for a moment (audio: its card, always up).
+  // Unless it came from the bottom bar's buttons: those stay, focus kept
+  // ("next" again is the one after), and time out too.
   Set("seekbar_visible", bind_seekbar_visible_, false);
   if (fullscreen && (bind_watch_audio_ || (bind_info_visible_ && controls_.Focused()))) {
     PeekWatchInfo();
@@ -339,7 +322,6 @@ void App::SetFullscreen(bool on) {
     FocusControls(false);
     Set("seekbar_visible", bind_seekbar_visible_, false);
     Set("watch_seek", bind_watch_seek_, Rml::String());
-    // The lists come back showing how far it has got.
     RecordProgress(false);
     progress_saved_at_ = Now();
     // The shell was hidden: put its lists back where they were.
@@ -364,9 +346,8 @@ void App::StopPlayback() {
 }
 
 void App::HandleKeyWatch(Rml::Event& event, int key) {
-  // The focus is on the controls: the d-pad, select and back are theirs.
-  // (Not the keys of a remote that seek, skip or pause whatever has the
-  // focus: those go on below.)
+  // Controls focused: the d-pad, select and back are theirs. A remote's seek,
+  // skip and pause keys still go on below.
   if (controls_.Focused() && HandleKeyControls(key)) {
     event.StopPropagation();
     return;
@@ -397,9 +378,8 @@ void App::HandleKeyWatch(Rml::Event& event, int key) {
   case gamepad::kKeyShoulderRight: // R1: next chapter or item
     SkipChapter(+1);
     break;
-  // A remote's channel up and down, which arrive as PageUp and PageDown:
-  // up is the next item, down the one before, as channels go (and as
-  // PageUp and PageDown are in Kodi). By item, not chapter.
+  // A remote's channel up/down arrive as PageUp/PageDown: up is the next item,
+  // down the previous (as in Kodi). By item, not chapter.
   case Rml::Input::KI_PRIOR:
     PlayNeighbor(+1);
     break;
@@ -413,13 +393,12 @@ void App::HandleKeyWatch(Rml::Event& event, int key) {
       PlayNeighbor(+1);
       break;
     }
-    // (Not a pause: the focus goes to that button, and it takes a second
-    // press.)
+    // Not a pause: focuses that button, which takes a second press.
     ShowControls();
     break;
 
-  // Square, and a keyboard's space bar: play / pause at once, which
-  // select no longer is (it goes to the buttons).
+  // Square and the space bar: play/pause at once (select now focuses the
+  // buttons).
   case Rml::Input::KI_SPACE:
     player_->TogglePause();
     PeekWatchInfo();
@@ -484,9 +463,9 @@ bool App::HandleKeyBehind(int key) {
   }
 }
 
-// The keys of those that only ever mean playback (pause, stop, previous,
-// next), for where the other keys mean something else: an open menu, a
-// text field. True if 'key' was one, and something plays.
+// Keys that only ever mean playback (pause, stop, previous, next), for where
+// the other keys mean something else (a menu, a text field). True if 'key' was
+// one and something plays.
 bool App::HandleTransportKey(int key) {
   switch (key) {
   case Rml::Input::KI_PAUSE:
@@ -520,8 +499,8 @@ bool App::HandleMediaKey(int key) {
   case Rml::Input::KI_MEDIA_PREV_TRACK:
     SkipChapter(-1);
     return true;
-  // Behind the menus (in full screen they are left and right, see
-  // HandleKeyWatch): a step either way, said in a toast.
+  // Behind the menus (full screen uses left/right, see HandleKeyWatch): a step
+  // either way, shown in a toast.
   case gamepad::kKeyRewind:
   case gamepad::kKeyFastForward: {
     if (!player_->CanSeek())
@@ -547,8 +526,7 @@ bool App::HandleMediaKey(int key) {
   }
 }
 
-// Back let go in full screen before it was held long enough to stop: the
-// menus, playing on.
+// Back released in full screen before the hold to stop: the menus, playing on.
 void App::HandleKeyUp(int key) {
   if (key == Rml::Input::KI_BACK)
     back_swallow_ = false;

@@ -19,15 +19,14 @@ using Rml::Input::KeyIdentifier;
 constexpr Uint32 kRepeatDelayMs = 400;
 constexpr Uint32 kRepeatIntervalMs = 90;
 
-// A stick or trigger counts as pressed past kPress and as released again
-// below kRelease, so that a value hovering at the threshold doesn't
-// chatter.
+// A stick or trigger presses past kPress and releases below kRelease, so a
+// value hovering at the threshold doesn't chatter.
 constexpr int kPress = 20000;
 constexpr int kRelease = 12000;
 
 std::map<SDL_JoystickID, SDL_GameController*> pads;
-// Devices SDL does not know as game controllers, opened only so that the
-// input trace sees what they send.
+// Devices SDL doesn't know as game controllers, opened only so the input trace
+// sees them.
 std::map<SDL_JoystickID, SDL_Joystick*> joysticks;
 
 std::function<void(const std::string&, bool)> trace;
@@ -46,9 +45,8 @@ std::map<std::pair<SDL_JoystickID, int>, KeyIdentifier> axis_keys;
 // stop: kHoldStopSec).
 constexpr Uint32 kOkHoldMs = 600;
 
-// The OK press held back (see HoldOk), and since when; or, once it has
-// been held long enough to be options, the key whose release is still to come
-// and is to be dropped.
+// The OK press held back (see HoldOk) and since when; or, once it became
+// options, the key whose coming release is to be dropped.
 bool ok_pending = false;
 SDL_Event ok_press;
 Uint32 ok_since = 0;
@@ -116,8 +114,8 @@ void Release(Rml::Context* context, KeyIdentifier key) {
     held_key = Rml::Input::KI_UNKNOWN;
 }
 
-// The key an axis stands for at 'value', keeping 'current' while the value
-// is between the release and the press thresholds.
+// The key an axis stands for at 'value'; 'current' is kept between the release
+// and press thresholds.
 KeyIdentifier AxisKey(Uint8 axis, int value, KeyIdentifier current) {
   KeyIdentifier negative = Rml::Input::KI_UNKNOWN;
   KeyIdentifier positive = Rml::Input::KI_UNKNOWN;
@@ -254,9 +252,9 @@ bool HandleEvent(Rml::Context* context, const SDL_Event& event) {
 }
 
 Hold HoldOk(const SDL_Event& event, SDL_Event* press) {
-  // A remote (or keyboard) with an options key of its own has no need of
-  // OK held for it, and every OK on it would wait for its release; once
-  // one has been pressed, OK is plain OK again, at once.
+  // A remote or keyboard with its own options key doesn't need a held OK, and
+  // every OK would wait for its release: once one is pressed, OK is plain OK
+  // again.
   if (event.type == SDL_KEYDOWN && IsOptions(event.key.keysym.sym)) {
     options_key_seen = true;
     if (ok_pending) {
@@ -273,8 +271,8 @@ Hold HoldOk(const SDL_Event& event, SDL_Event* press) {
     if (IsOk(event.key.keysym.sym)) {
       if (event.key.repeat) // the keyboard's own repeats of a held key
         return ok_pending || ok_fired == event.key.keysym.sym ? Hold::kSwallow : Hold::kPass;
-      // A new press. One still held back (its release lost, or the other
-      // Enter key) is dropped; so is an earlier long press' release.
+      // A new press. One still held back (its release lost, or the other Enter
+      // key) is dropped, as is an earlier long press' release.
       ok_pending = true;
       ok_press = event;
       ok_since = SDL_GetTicks();
@@ -340,8 +338,8 @@ void Trace(const SDL_Event& event) {
   char line[160];
   bool press = false;
 
-  // An axis is reported when it crosses the press threshold, either way,
-  // not for every small movement. Returns false when nothing crossed.
+  // An axis is reported when it crosses the press threshold either way, not for
+  // every small movement. False when nothing crossed.
   auto axis = [&](SDL_JoystickID id, int index, int value) {
     const int where = value >= kPress ? 1 : value <= -kPress ? -1 : 0;
     int& was = trace_axes[{id, index}];

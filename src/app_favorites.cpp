@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Adding to and moving within Favorites. Triangle removes a favorite, and
-// saves anything else into a folder picked in the folder picker
-// (ui/folder_picker.h). It opens where the last favorite went, on OK, so
-// saving another there is one press.
+// Adding to and moving within Favorites. Triangle removes a favorite, and saves
+// anything else into a folder chosen in the folder picker (ui/folder_picker.h),
+// which opens where the last favorite went, so saving another there is one
+// press.
 #include <algorithm>
 
 #include "app.h"
@@ -12,11 +12,10 @@
 
 using namespace appdetail;
 
-// Triangle, and Add to / Remove from favorites: a favorite already is
-// removed; anything else is saved, into the folder the picker is left in.
+// Triangle and Add/Remove: a favorite is removed; anything else is saved into
+// the folder the picker is left in.
 void App::ToggleFavorite(const browse::Entry& entry) {
-  // A folder of favorites: deleted, as removing it from them is (it asks
-  // first when there is something in it).
+  // A favorites folder is deleted (asking first if it isn't empty).
   std::string folder;
   if (current_source_ == favorites_source_ &&
       library::FavoriteFolderFromEntryId(entry.id, folder)) {
@@ -26,7 +25,7 @@ void App::ToggleFavorite(const browse::Entry& entry) {
   library::Ref ref;
   if (!Identify(entry, ref))
     return;
-  // Under a source that is offline, the name is whatever the library knew.
+  // For an offline source, the name the library knew.
   if (ref.source_name.empty())
     ref.source_name = current_source_ ? current_source_->Name() : std::string();
   if (library_.IsFavorite(ref.source_key, ref.entry.id)) {
@@ -91,8 +90,8 @@ void App::PickFolderToMove(const std::string& folder) {
   }, [this](const std::string& parent) { NewFolderInPicker(parent); });
 }
 
-// New folder, from the picker: named over it, made in the folder on screen,
-// and shown there, ready for OK.
+// New folder, from the picker: named, made in the folder on screen, and shown
+// there, ready for OK.
 void App::NewFolderInPicker(const std::string& parent) {
   OpenTextEntry("New folder", std::string(), kFolderNameMaxLength, false,
                 [this, parent](const std::string& name) {
@@ -176,8 +175,8 @@ void App::RefreshFavoritesLevel(const std::string& select) {
     listing.clear();
   }
   BrowseLevel& level = *CurrentLevel();
-  // The same as listed (the library changed elsewhere: progress, every few
-  // seconds while something plays): the rows say so, and nothing moves.
+  // Unchanged listing (the library changed elsewhere: progress, every few
+  // seconds while playing): only the rows update, nothing moves.
   auto same = [&listing](const browse::Listing& was) {
     if (was.size() != listing.size())
       return false;
@@ -187,7 +186,7 @@ void App::RefreshFavoritesLevel(const std::string& select) {
         return false;
     return true;
   };
-  // (A folder renamed is named anew in the path, too.)
+  // A renamed folder is renamed in the path too.
   std::string folder;
   library::FavoriteFolder f;
   if (library::FavoriteFolderFromEntryId(level.id, folder) &&
@@ -284,6 +283,6 @@ void App::ConfirmDeleteFavoriteFolder(const std::string& folder) {
   menu_.Start("Delete \u201c" + f.name + "\u201d?");
   menu_.Add({"Delete", nullptr, [remove](int) { remove(); }});
   menu_.Add({"Cancel", nullptr, [](int) {}});
-  // On Cancel: a stray press of select changes nothing.
+  // On Cancel, so a stray select changes nothing.
   menu_.ShowDialog(1, "The " + what + " in it will be removed from your favorites too.");
 }

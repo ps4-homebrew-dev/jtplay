@@ -2,29 +2,22 @@
 //
 // Pluto TV: free, ad-supported live channels and on-demand films and series.
 //
-// Pluto is anonymous. boot.pluto.tv trades a description of the device for a
-// short-lived session token (a JWT), and that token is the only credential
-// there is. It also decides the region: Pluto works out where the caller is
-// from the address the boot request arrives on and writes the answer into the
-// token, so the catalogue is whatever the console's own connection is
-// entitled to see.
+// Pluto is anonymous: boot.pluto.tv trades a device description for a short-
+// lived session token (a JWT), the only credential there is. The token also
+// fixes the region, from the address the boot request comes from, so the
+// catalogue is what the console's connection may see.
 //
 // Live channels and their guide come from api.pluto.tv/v2/channels in one
-// response. On demand comes from /v3/vod/categories, which carries its items
-// inline, so every genre and collection below is served from a single request.
+// response; on demand from /v3/vod/categories, which carries its items inline.
+// Search uses Pluto's search service, whose bare hits are dressed up from those
+// two lists.
 //
-// Search (options menu) asks Pluto's search service, which answers with
-// little more than ids, names and types; each hit is looked up in the
-// catalogue and the channel list above, so it reads like the same title
-// does when browsed.
+// Playback is a URL built from the token: the stitcher takes a channel or
+// episode id and answers with an HLS manifest with the ads spliced in.
+// drmCapabilities is deliberately not sent at boot, so Pluto serves the
+// unencrypted rendition.
 //
-// Playback is a URL built from the token rather than a request of its own:
-// the stitcher takes a channel or episode id and answers with an HLS manifest
-// with the advertising already spliced in. drmCapabilities is deliberately not
-// sent in the boot request, so Pluto serves the unencrypted rendition and
-// there is no licence exchange anywhere in this file.
-//
-// The request parameters are the ones the web player sends; see
+// The request parameters are the web player's; see
 // https://github.com/ps5-payload-dev/plutotv for the browser version this was
 // written from.
 
@@ -40,12 +33,12 @@ const STITCHER_FALLBACK =
 // The search service when the boot response names none.
 const SEARCH_FALLBACK = "https://service-media-search.clusters.pluto.tv";
 
-// Hits a search asks for. Pluto pads a search that finds little with
-// loosely related titles, so the tail of a long answer is mostly that.
+// Hits a search asks for. Pluto pads a thin answer with loosely related titles,
+// so the tail of a long one is mostly that.
 const SEARCH_LIMIT = 100;
 
-// What this client claims to be. Pluto reads these to decide which catalogue
-// to serve; the web values are the ones that produce an ordinary HLS stream.
+// What this client claims to be. Pluto picks the catalogue by these; the web
+// values give an ordinary HLS stream.
 const DEVICE = {
     appName: "web",
     appVersion: "9.1.0",
@@ -63,8 +56,8 @@ const EPG_WINDOW_MIN = 120;
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CHANNEL_TTL_MS = 5 * 60 * 1000;
 
-// Items inside a category are capped by the API however they are asked for;
-// totalItemsCount is how a category says it held more.
+// The API caps items per category however asked; totalItemsCount says when a
+// category held more.
 const VOD_ITEM_CAP = 100;
 
 const FILM_TYPES = {movie: true, film: true, feature: true};
@@ -162,12 +155,9 @@ function jwtPayload(token) {
 
 /* ---------------------------------------------------------------- session */
 
-// One device id, kept between runs, and one session id for as long as the
-// plugin lives. There is no account behind either; they only tie a run of
-// requests together.
+// One device id kept between runs, and one session id per plugin lifetime. No
+// account behind either; they only tie requests together.
 const deviceId = (() => {
-    // The same device from one run to the next, as an app that is installed
-    // once would be; only the session is new each time.
     let id = storage.get("deviceId");
     if (typeof id !== "string" || id.length < 30) {
         id = uuid();
@@ -209,9 +199,9 @@ function boot() {
     }
     const claims = jwtPayload(token) || {};
 
-    // The stitcher wants the device description the boot request carried, and
-    // the response usually hands back a prepared query string saying exactly
-    // that. Where it does not, what was sent is what to send again.
+    // The stitcher wants the device description the boot request carried; the
+    // response usually supplies it as a query string. If not, resend what was
+    // sent.
     let params = text(json.stitcherParams);
     if (params.charAt(0) === "?") {
         params = params.substring(1);
@@ -285,10 +275,9 @@ function absUrl(u) {
     return u;
 }
 
-// Cards are 16:9, so look for that first. Pluto describes its artwork three
-// different ways depending on which service answered (a list of covers with
-// aspect ratios, a set of named fields, a list of typed images), so try each
-// shape rather than guessing where an object came from.
+// Cards are 16:9, so look for that first. Pluto describes artwork three ways
+// depending on the service (covers with aspect ratios, named fields, typed
+// images), so try each shape.
 function pickImage(obj) {
     if (!obj) {
         return "";
@@ -336,8 +325,7 @@ function pickImage(obj) {
 /* ------------------------------------------------------------ collation */
 
 // QuickJS is built without Intl, so compare by a folded key: case-insensitive,
-// accents dropped, and the Nordic letters after Z where those catalogues put
-// them.
+// accents dropped, Nordic letters after Z.
 const NORDIC = {"Å": "Z1", "Ä": "Z2", "Ö": "Z3", "Æ": "Z2", "Ø": "Z3"};
 
 function sortKey(name) {
@@ -385,11 +373,10 @@ function plural(n, one, many) {
     return n + " " + (n === 1 ? one : many);
 }
 
-// Where a playable thing's manifest lives. Items carry their own stitcher
-// path, which is better than a guess built from the id (it is correct for the
-// odd title whose media id is not its item id). Remembered here for resolve();
-// anything resolved without a listing in this run (a favorite, say) is
-// addressed by its id instead.
+// Where a playable item's manifest lives. Items carry their own stitcher path,
+// better than one built from the id (right for titles whose media id differs).
+// Remembered for resolve(); anything resolved without a listing this run (a
+// favorite) is addressed by id instead.
 const paths = {};
 
 function rememberPath(id, obj) {
@@ -421,8 +408,8 @@ function isSeries(item) {
         !!(item.seasonsNumbers && item.seasonsNumbers.length > 0);
 }
 
-// A film, asked for by name rather than by elimination: Sports and News are
-// full of single items (a game, a segment) that are neither film nor series.
+// A film by its own type, not by elimination: Sports and News are full of
+// single items that are neither film nor series.
 function isMovie(item) {
     return !isSeries(item) && FILM_TYPES[text(item.type).toLowerCase()] === true;
 }
@@ -435,9 +422,8 @@ function channelEntry(item) {
     const id = itemId(item);
     rememberPath("channel:" + id, item);
 
-    // What is on now, and next: what someone scanning a wall of channel logos
-    // wants, rather than a sentence about the channel itself. Clock times are
-    // left out: the console's time zone is not the viewer's.
+    // What is on now and next: what someone scanning channel logos wants. No
+    // clock times: the console's time zone is not the viewer's.
     const timelines = item.timelines || [];
     const now = Date.now();
     let current = 0;
@@ -601,14 +587,13 @@ function channelsIn(category) {
 
 /* ------------------------------------------------------------- on demand */
 
-// The whole on-demand catalogue in one request. A single answer is capped at
-// 8 MiB by the plugin runtime; if Pluto ever outgrows that, this is what
-// fails, with the runtime's own message.
+// The whole on-demand catalogue in one request. The runtime caps an answer at 8
+// MiB; should Pluto outgrow that, this fails with the runtime's message.
 function vodCategories() {
     return cached("vod", CACHE_TTL_MS, () => {
-        // offset is the page size of the category list, not a starting point:
-        // it defaults to 100 and there are rather more categories than that.
-        // limit is not read by this endpoint; it costs nothing to send.
+        // offset is the category list's page size, not a start: it defaults to
+        // 100 and there are more categories than that. limit is ignored here
+        // but harmless.
         const json = api(API, "/v3/vod/categories", {
             includeItems: "true",
             deviceType: DEVICE.deviceType,
@@ -645,20 +630,16 @@ function categoryItems(id) {
     throw new Error("unknown category " + id);
 }
 
-// pluto.tv does not navigate Movies and Shows by category: the ~400
-// categories overlap heavily (one film sits in Top Titles, in an A-Z and in a
-// themed collection) and many are editorial. It offers a short row of genres
-// and puts the titles of the chosen one behind it. Every item names its own
-// genre, so the same grouping is built from the items: collect the catalogue,
-// drop duplicates and bucket what is left.
+// pluto.tv doesn't present Movies and Shows by category: the ~400 categories
+// overlap heavily and many are editorial. It offers a short row of genres
+// instead. Every item names its genre, so the same grouping is built from the
+// items: collect, de-duplicate, bucket.
 //
-// Labelling an item "movie" is not enough to belong in Movies, though: a
-// handball match, a diving championship and a concert all come back typed as
-// films. The catalogue's categories are grouped into a dozen sections by
-// mainCategories, and one of them holds nothing but films; the genres that
-// appear in it are the film genres. Every film in those genres counts
-// wherever it is filed, and nothing is named or numbered here since the ids
-// are regional.
+// Typed "movie" is not enough for Movies: matches and concerts come back typed
+// as films too. mainCategories groups the categories into a dozen sections, one
+// holding only films; the genres in it are the film genres. Every film in those
+// genres counts, wherever filed. Nothing is hard-coded, as the ids are
+// regional.
 function filmGenres(list) {
     const known = {};
     const mixed = {};
@@ -693,8 +674,8 @@ function filmGenres(list) {
         });
     });
 
-    // Null when the catalogue has no section of its own for films: films are
-    // then left where they are, so Movies is looser than the site, not empty.
+    // Null when the catalogue has no film section: films stay where they are,
+    // so Movies is looser than the site, not empty.
     return found ? genres : null;
 }
 
@@ -702,8 +683,8 @@ function vodIndex() {
     return cached("index", CACHE_TTL_MS, () => {
         const list = vodCategories();
 
-        // Not every region labels its films. If none is, accept anything that
-        // is not a series rather than show an empty Movies.
+        // Not every region labels its films. If none is, accept anything not a
+        // series rather than show an empty Movies.
         const loose = !list.some((c) => (c.items || []).some(isMovie));
         const films = filmGenres(list);
 
@@ -770,8 +751,7 @@ function genreItems(kind, genre) {
     return items.map(vodEntry);
 }
 
-// A series: every episode of every season arrives in one response, so the
-// season list and the episodes behind it come out of one request.
+// A series: every episode of every season comes in one response.
 function seriesData(id) {
     return cached("series:" + id, CACHE_TTL_MS, () => {
         return api(API, "/v3/vod/series/" + encodeURIComponent(id) + "/seasons", {
@@ -813,11 +793,9 @@ function seriesEntries(id) {
 
 /* --------------------------------------------------------------- playback */
 
-// Normalises whatever the catalogue handed out into a path below /v2. The
-// values differ by service and age: some are relative, some absolute and
-// pointing at a retired stitcher host, some carry a version prefix and a
-// query of their own. Only the path is worth keeping; the host, version and
-// query all come from the live session instead.
+// Normalises a catalogue stitcher path into a path below /v2. Values vary by
+// service and age (relative, absolute on a retired host, with a version prefix
+// or query); only the path is kept, the rest comes from the session.
 function stitchPath(path) {
     let p = text(path).replace(/^https?:\/\/[^/]+/, "").split("?")[0];
     if (p.charAt(0) !== "/") {
@@ -826,13 +804,11 @@ function stitchPath(path) {
     return "/v2" + p.replace(/^\/v\d+(?=\/)/, "");
 }
 
-// Everything below /v2 on the stitcher named by this session, with the
-// session's own parameters. Asking v1, or v2 without the full parameter set,
-// is answered with a manifest that plays a slate saying Pluto is no longer
-// available on this device: an ordinary, playable stream, so it fails as the
-// wrong content rather than as an error. includeExtendedEvents is part of
-// that set; it reads like a request for metadata but the clients that work
-// send it. masterJWTPassthrough carries the token into the variant playlists.
+// Below /v2 on this session's stitcher, with the session's parameters. v1, or
+// v2 without the full set, answers with a playable slate saying Pluto is
+// unavailable on this device: wrong content, not an error.
+// includeExtendedEvents belongs to the set, though it reads like a metadata
+// request. masterJWTPassthrough carries the token into the variant playlists.
 function stitchUrl(s, path) {
     return s.stitcher + stitchPath(path) + "?" + s.params +
         "&jwt=" + encodeURIComponent(s.token) +
@@ -842,26 +818,23 @@ function stitchUrl(s, path) {
 
 /* ---------------------------------------------------------- clip stitching */
 
-// The stitcher splices the advertising into an on-demand title as separate
-// clips, with a discontinuity between clips, and every clip numbers its
-// timestamps from the start again. Played as one HLS stream, the player's
-// clock jumps back at every ad break (so the position restarts), and a seek
-// cannot work: FFmpeg's HLS demuxer picks the right segment from the
-// playlist and then discards packets until one reaches the target in
-// timestamps, which no packet in a later clip ever does, so it reads to the
-// end of the title.
+// The stitcher splices ads into an on-demand title as separate clips, with a
+// discontinuity between them, each numbering its timestamps from the start
+// again. Played as one HLS stream, the position restarts at every ad break, and
+// seeking fails: FFmpeg's HLS demuxer picks the right segment, then drops
+// packets until one reaches the target timestamp, which none in a later clip
+// does, so it reads to the end.
 //
-// So an on-demand title is cut at its discontinuities here, one self-contained
-// playlist per clip, and handed over as an mpv EDL: the clips play as one
-// seamless timeline, each started afresh as if it were its own file, and a
-// seek is a seek inside one clip. The clip playlists travel inline (as
-// data: URIs), so nothing is written anywhere.
+// So on-demand titles are cut at their discontinuities into one playlist per
+// clip, handed over as an mpv EDL: the clips play as one seamless timeline,
+// each started like its own file, and a seek stays inside one clip. The
+// playlists travel inline as data: URIs.
 //
-// Live channels have no end to cut at and keep the plain manifest URL, and
-// so does anything this cannot make sense of.
+// Live channels, and anything this can't make sense of, keep the plain manifest
+// URL.
 
-// Pluto numbers every clip from one second (90000 ticks) and mpv needs the
-// number to line the clips up; without it each ad loses most of a second.
+// Pluto numbers every clip from one second (90000 ticks); mpv needs the number
+// to line the clips up, or each ad loses most of a second.
 const CLIP_START_S = 1.0;
 
 // Set to false to play on-demand titles as one stream again.
@@ -934,8 +907,8 @@ function fetchPlaylist(url) {
     return {body: String(res.body), url: res.url || url};
 }
 
-// The media playlist mpv would play for this master: the variant with the
-// highest bandwidth (mpv's own default), whose audio rides in the stream.
+// The media playlist mpv would play for this master: the highest bandwidth
+// variant (mpv's default), with its audio in the stream.
 function mediaPlaylist(masterUrl) {
     const master = fetchPlaylist(masterUrl);
     const lines = master.body.split(/\r?\n/);
@@ -965,9 +938,9 @@ function mediaPlaylist(masterUrl) {
     return fetchPlaylist(best.url);
 }
 
-// Cuts a media playlist at its discontinuities. Returns the clips, each with
-// the text of a playlist of its own and its length in seconds, or null when
-// there is nothing to cut (a live playlist, or no discontinuity).
+// Cuts a media playlist at its discontinuities: the clips, each with its own
+// playlist text and length in seconds, or null when there is nothing to cut
+// (live, or no discontinuity).
 function splitClips(body, baseUrl) {
     const lines = body.split(/\r?\n/);
     if (lines[0].trim().indexOf("#EXTM3U") !== 0) {
@@ -1074,11 +1047,10 @@ function base64Encode(s) {
     return out;
 }
 
-// Each clip's playlist travels inside its own source name, as a data: URI
-// that FFmpeg reads itself (the ffmpeg:// prefix hands it over; FFmpeg's HLS
-// demuxer opens a playlist again by name, so a name mpv alone understands,
-// such as memory://, does not do). The player has to be told these are HLS,
-// as nothing in a data: name says so; see Player::Open().
+// Each clip playlist travels in its source name as a data: URI that FFmpeg
+// reads (via ffmpeg://; its HLS demuxer reopens playlists by name, so mpv-only
+// names like memory:// don't work). The player must be told these are HLS; see
+// Player::Open().
 function clipsEdl(clips) {
     const parts = clips.map((c) => {
         const source = "ffmpeg://data:application/vnd.apple.mpegurl;base64," +
@@ -1161,8 +1133,8 @@ function channelsById() {
     return byId;
 }
 
-// A lookup that is only made when a hit needs it, and that a failure only
-// costs the details of: the hits are still listed, plainly.
+// A lookup made only when a hit needs it; a failure costs only the details, the
+// hits are still listed.
 function lazyLookup(load) {
     let table = null;
     return (id) => {
@@ -1178,10 +1150,9 @@ function lazyLookup(load) {
     };
 }
 
-// Pluto's search over everything this region can watch: channels, films
-// and series, in Pluto's order. A hit is listed as browsing lists it when
-// the catalogue has it, and from what the hit says when not (a title from a
-// part of the catalogue not listed, say); either way it plays by its id.
+// Pluto's search over everything this region can watch, in Pluto's order. Hits
+// are listed as browsing lists them when the catalogue has them, else from the
+// hit itself; either way they play by id.
 function search(q) {
     q = text(q);
     if (!q) {
@@ -1203,8 +1174,8 @@ function search(q) {
     hits.forEach((hit) => {
         const id = text(hit && hit.id);
         const type = text(hit && hit.type).toLowerCase();
-        // A timeline is a programme on a channel's schedule, not something
-        // to play on its own; and what is not free to stream will not play.
+        // A timeline is a scheduled programme, not playable on its own; and
+        // what isn't free to stream won't play.
         if (!id || type === "timeline" ||
             get(hit, "distributeAs.AVOD") === false) {
             return;

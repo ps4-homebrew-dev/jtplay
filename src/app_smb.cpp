@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Signing in to SMB servers. A share is read as a guest until its server is
-// given a user name and password: asked for (in the sign-in dialog,
-// ui/sign_in_dialog.h) as soon as a folder fails for want of one, and again on
-// select there after Cancel. Kept by the server's host name in the settings
-// file.
+// Signing in to SMB servers. Shares are read as a guest until the server is
+// given a user name and password, asked for in the sign-in dialog
+// (ui/sign_in_dialog.h) as soon as a folder needs one, and again on select
+// after Cancel. Kept by host name in the settings file.
 #include "app.h"
 #include "app_internal.h"
 #ifdef JTPLAY_SMB

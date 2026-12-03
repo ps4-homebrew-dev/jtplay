@@ -47,7 +47,7 @@ void App::OpenSource(const browse::SourcePtr& source) {
   current_source_ = source;
   path_.clear();
   sel_entry_ = 0;
-  // Counted, for the order of the list of sources.
+  // For the order of the sources list.
   library_.SourceUsed(source->Key());
   SaveLibrary();
 
@@ -55,10 +55,9 @@ void App::OpenSource(const browse::SourcePtr& source) {
   view_ = View::Browse;
   Set("view", bind_view_, Rml::String("browse"));
 
-  // Where it was left: the folders above it are named in the path at
-  // once, and listed when back reaches them; the one it was left in is
-  // listed now, on the entry it was left on. A place that is not there
-  // any more says so, and back leads out of it as from any folder.
+  // Where it was left: the folders above are named in the path at once and
+  // listed when back reaches them; the last one is listed now, on the entry it
+  // was left on. A place that is gone says so.
   std::vector<library::PlaceLevel> place = library_.Place(source->Key());
   if (place.empty() || place.front().id != source->RootId())
     place = {{source->RootId(), source->Name(), std::string()}};
@@ -172,7 +171,6 @@ std::vector<library::PlaceLevel> App::CurrentPlace() const {
     if (!level.query.empty() || !level.error.empty())
       break;
     library::PlaceLevel place{level.id, level.name, level.keep};
-    // (The one on top: where the cursor is now.)
     const int at = i + 1 == path_.size() ? sel_entry_ : level.selection;
     if (!level.stale && at >= 0 && at < (int)level.entries.size())
       place.selected = level.entries[at].id;
@@ -246,9 +244,8 @@ void App::RequestBrowse(const std::string& id, const std::string& name,
           ShowToast(error, icon::kWarning);
           return;
         }
-        // Anything else becomes the folder on screen: where it is, what
-        // went wrong, and select to try again (see ActivateSelection). The
-        // way back is the usual one.
+        // Anything else becomes the folder on screen: where it is, what went
+        // wrong, and select to retry (see ActivateSelection).
         if (replace && !path_.empty())
           path_.pop_back();
         BrowseLevel failed;
@@ -297,15 +294,12 @@ void App::RequestBrowse(const std::string& id, const std::string& name,
       // Left (or refreshed) on an entry further down than the first page:
       // the pages after it are loaded until it is there (see LoadMore).
       const bool seek = !kept && !keep.empty() && !level.next.empty() && resume_id.empty();
-      // A folder that holds one folder and nothing else (a server's
-      // "Video" holding only "All video"): that one is opened in its place,
-      // and back passes over it. Not while coming back up to it.
-      // (Not a folder made for favorites: holding one folder is what it
-      // was made for, and it is where favorites are moved about.)
+      // A folder holding only one folder (a server's "Video" holding "All
+      // video") opens that one instead, and back skips it. Not on the way back
+      // up, nor for a favorites folder, where holding folders is the point.
       std::string fav_folder, key, inner, query;
       const bool favorites_tree = current_source_ == favorites_source_ &&
         (id.empty() || library::FavoriteFolderFromEntryId(id, fav_folder) ||
-         // (nor a saved search: its results are the point)
          (library::DecodeId(id, key, inner) &&
           library::ParseSavedSearchId(inner, fav_folder, query)));
       const bool through = !replace && keep_id.empty() && level.raw.size() == 1 &&
@@ -386,9 +380,8 @@ void App::LeaveContainer() {
   while (depth > 0 && path_[depth - 1].passthrough)
     depth--;
   if (depth == 0) {
-    // At the top of a source opened from the list of sources: back to
-    // the list, on it. (Left as it is until then, so that it is
-    // remembered as it was left.)
+    // At the top of a source opened from the sources list: back to the list, on
+    // it. Left as is until then, so it is remembered as it was.
     if (from_sources_list_ && current_source_ != sources_source_) {
       OpenSourcesList(current_source_->Key());
       return;
@@ -537,7 +530,6 @@ void App::RebuildDetail() {
       if (!value.empty())
         props.push_back({label, value});
     };
-    // What it is goes without saying (its icon or artwork says it).
     add("Duration", e->duration > 0 ? FormatTime(e->duration * 1000000) : "");
     add("Size", FormatSize(e->size));
     add("Date", FormatDate(e->date, HasTimeOfDay(e->date)));
@@ -754,20 +746,18 @@ void App::LoadMore() {
         return;
       }
 
-      // Where the cursor goes: from "Load more", it stays where that row
-      // was, which in the folder's own order is the first of the new
-      // entries; sorted any other way, the new entries join the rest all
-      // through the list, and following the first of them would throw the
-      // cursor back up (paging down the scroll bar, a jump the wrong way).
-      // Otherwise it stays on the entry it is on.
+      // Where the cursor goes: from "Load more" it stays where that row was,
+      // which in the folder's own order is the first new entry. Sorted any
+      // other way, the new entries spread through the list and following the
+      // first would jump the cursor back up. Otherwise it stays on its entry.
       const bool was_on_more = sel_entry_ >= (int)here.entries.size();
       const int more_row = (int)here.entries.size();
       std::string keep;
       if (!was_on_more && sel_entry_ >= 0)
         keep = here.entries[sel_entry_].id;
 
-      // A page that overlaps the one before (a listing that shifted while
-      // it was paged through) adds only what is new.
+      // A page overlapping the previous one (the listing shifted while paged)
+      // adds only what is new.
       std::unordered_set<std::string> seen;
       for (const browse::Entry& e : here.raw)
         seen.insert(e.id);
@@ -857,9 +847,9 @@ void App::HandleKeyBrowse(Rml::Event& event, int key) {
     return;
   }
   const bool grid = view_mode_ == ViewMode::Grid;
-  // The scroll bar in focus: up / down page (or go by initial, sorted by
-  // name); left, select or back return to the list; anything else returns
-  // to it and does what it does there.
+  // Scroll bar focused: up/down page (or jump by initial when sorted by name);
+  // left, select or back return to the list; any other key returns and acts
+  // there.
   if (bind_list_scroll_) {
     switch (key) {
     case Rml::Input::KI_UP:
@@ -892,9 +882,8 @@ void App::HandleKeyBrowse(Rml::Event& event, int key) {
     event.StopPropagation();
     return;
   }
-  // Grid: up/down move a row, staying in the column, and wrap from the
-  // last row to the first (and back) like the list does; but while there
-  // is more to load, down past the last row is "Load more" (the last tile).
+  // Grid: up/down move a row within the column and wrap like the list; while
+  // there is more to load, down past the last row is "Load more".
   auto grid_row = [this](int direction) {
     const int n = entry_count_;
     if (n == 0)
@@ -948,9 +937,7 @@ void App::HandleKeyBrowse(Rml::Event& event, int key) {
   case Rml::Input::KI_HOME:  MoveSelection(-entry_count_); break;
   case Rml::Input::KI_END:   MoveSelection(+entry_count_); break;
   case Rml::Input::KI_SPACE: CycleSortMode(+1); break;
-  // Triangle: adds the item (or folder) in focus to Favorites, into the
-  // folder picked, or removes it from them. (Reversing the order is in the
-  // options menu.)
+  // Triangle toggles the focused item or folder in Favorites.
   case Rml::Input::KI_T:
   case Rml::Input::KI_TAB:
     if (const browse::Entry* e = SelectedEntry()) {

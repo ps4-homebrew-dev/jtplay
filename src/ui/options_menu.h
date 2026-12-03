@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The options menu: a blade of rows on the left, or a dialog in the middle
-// of the screen (resume, confirm, a list of choices).
+// The options menu: a blade of rows on the left, or a dialog in the middle of
+// the screen (resume, confirm, a list of choices).
 //
 //   Options                    title
 //   FAVORITES                  a section heading
@@ -10,10 +10,9 @@
 //   Sort by       ‹ Name ›     a setting: left / right change it
 //   [⌕] [⟳]  [⛶] [■]           buttons for the screen as a whole
 //
-// Up from the first row (or down from the last) reaches the buttons.
-// The app fills it (Start, Section, Add, AddButton) and shows it.
-//
-// The markup is #menu in assets/main.rml.
+// Up from the first row (or down from the last) reaches the buttons. The app
+// fills it (Start, Section, Add, AddButton) and shows it. Markup: #menu in
+// assets/main.rml.
 #ifndef UI_OPTIONS_MENU_H
 #define UI_OPTIONS_MENU_H
 
@@ -27,9 +26,9 @@ namespace ui {
 
 class OptionsMenu {
 public:
-  // A row. With 'value' it is a setting: 'change' gets -1 / +1 for left /
-  // right and 0 for select. Without, an action: select closes the menu,
-  // then runs 'change'.
+  // A row. With 'value' it is a setting: 'change' gets -1/+1 for left/right and
+  // 0 for select. Without, an action: select closes the menu, then runs
+  // 'change'.
   struct Item {
     std::string label;
     std::function<std::string()> value;
@@ -69,9 +68,8 @@ public:
   void Close();
   bool IsOpen() const { return open_; }
 
-  // A key while open. It is modal: every key stops here, but false for
-  // one it has no use for, which the app may still act on (a remote's
-  // pause).
+  // A key while open. Modal: every key stops here, but false for one it has no
+  // use for, which the app may still act on (a remote's pause).
   bool HandleKey(Rml::Event& event, int key);
 
   // Where the selected row is, while it wants scrolling into view.

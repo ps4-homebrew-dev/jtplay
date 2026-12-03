@@ -60,14 +60,14 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
   // Releases too: a short press of back and a held one do different things.
   document_->AddEventListener(Rml::EventId::Keyup, this, true);
 
-  // The player draws with the window's GL context, current here. Without it
-  // the app still browses; playing says why it can't.
+  // The player draws with the window's GL context, current here. Without a
+  // player the app still browses; playing says why it can't.
   std::string player_error;
   if (!player_->Initialize(player_error, options.fonts_dir))
     Rml::Log::Message(Rml::Log::LT_WARNING, "No playback: %s", player_error.c_str());
 
-  // Cache directory: artwork, plus the settings and the library. If it
-  // can't be used, remote art is simply skipped and nothing is remembered.
+  // Artwork, settings and the library. Without a usable directory remote art is
+  // skipped and nothing is remembered.
   std::string cache_dir = options.cache_dir;
   if (cache_dir.empty()) {
     const char* base = std::getenv("XDG_CACHE_HOME");
@@ -101,9 +101,9 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
   providers_.push_back(std::make_unique<browse::SmbProvider>(kSmbDiscoveryWaitMs));
 #endif
 
-  // Plugins: the bundled scripts, then the user's own. They are only named
-  // here; the scripts are read and run by the first search of their group,
-  // on the discovery lane, so a slow or broken one cannot delay start-up.
+  // Bundled plugins, then the user's. Only named here: the first search of
+  // their group runs them on the discovery lane, so a slow or broken one cannot
+  // delay start-up.
   std::vector<std::string> plugin_dirs;
   for (const std::string& dir : {options.plugins_dir, options.user_plugins_dir})
     if (!dir.empty())
@@ -131,8 +131,8 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
 
   for (util::Worker& lane : lanes_)
     lane.Start();
-  // Without it (port 1900 taken, no multicast) there is still the search,
-  // and Refresh.
+  // Without it (port 1900 taken, no multicast) there is still search and
+  // Refresh.
   if (!ssdp_listener_.Start([this](const std::string& udn, bool alive) {
         std::lock_guard<std::mutex> lock(ssdp_mutex_);
         if (ssdp_news_.size() < 256)
@@ -143,9 +143,8 @@ bool App::Initialize(Rml::Context* context, const Options& options, std::string&
     std::lock_guard<std::mutex> lock(art_mutex_);
     art_running_ = true;
   }
-  // Artwork comes from wherever a source's pictures are, often a server
-  // that scales each one as it is asked: several at once, or a listing
-  // fills in at the pace of the slowest.
+  // Art often comes from servers that scale each picture on request: fetch
+  // several at once, or a listing fills in at the pace of the slowest.
   for (int i = 0; i < kArtThreads; i++)
     art_threads_.emplace_back(&App::ArtworkMain, this);
 
@@ -186,7 +185,6 @@ void App::Shutdown() {
       thread.join();
   art_threads_.clear();
   {
-    // Nothing is left to apply them to.
     std::lock_guard<std::mutex> lock(replies_mutex_);
     replies_.clear();
   }
@@ -197,8 +195,8 @@ void App::Shutdown() {
     RecordProgress(true);
   RememberPlace();
   library_.Save();
-  // A write still queued on the Disk lane was dropped with the lanes: the
-  // settings as they are, once more, directly (the lanes are stopped).
+  // A save still queued on the Disk lane was dropped with the lanes: save once
+  // more, directly.
   SaveSettings();
 
   visualizer_.Shutdown(); // GL context still current
@@ -227,7 +225,7 @@ void App::PostTask(Lane lane, std::function<void()> task, bool busy) {
   }
   busy_ops_++;
   const bool posted = lanes_[(int)lane].Post([this, task = std::move(task)] {
-    // Also when the task throws: the indicator must not spin for ever.
+    // Also when the task throws, so the indicator stops.
     struct Done {
       std::atomic<int>& ops;
       ~Done() { ops--; }
@@ -242,8 +240,7 @@ void App::SaveLibrary() {
   if (library_save_queued_.exchange(true))
     return; // one is waiting already, and will have this change too
   PostTask(Lane::Disk, [this] {
-    // Cleared before saving: a change from here on is not in this save,
-    // and asks for one of its own.
+    // Cleared before saving: a later change asks for a save of its own.
     library_save_queued_ = false;
     library_.Save();
   }, false);
@@ -268,9 +265,8 @@ void App::BrowseArrived() {
   browse_pending_ = false;
 }
 
-// Worker thread: hands a result to the main thread. Replies are applied in
-// the order they were posted, so a result that has since been superseded
-// still arrives -- and is dropped by its own request-id check.
+// Worker thread: hands a result to the main thread. Replies apply in the order
+// posted; a superseded one is dropped by its own request-id check.
 void App::Reply(std::function<void()> apply) {
   std::lock_guard<std::mutex> lock(replies_mutex_);
   replies_.push_back(std::move(apply));
@@ -337,7 +333,6 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
     row.RegisterMember("more", &EntryRow::more);
   }
   ctor.RegisterArray<std::vector<EntryRow>>();
-
 
   if (auto row = ctor.RegisterStruct<ChildRow>()) {
     row.RegisterMember("icon", &ChildRow::icon);
@@ -491,7 +486,6 @@ bool App::SetupDataModel(Rml::Context* context, std::string& error) {
 void App::Update() {
   const double now = Now();
 
-  // Clock and date in the top bar.
   {
     const std::time_t t = std::time(nullptr);
     std::tm tm = {};
@@ -503,9 +497,8 @@ void App::Update() {
     Set("date", bind_date_, Rml::String(buf));
   }
 
-  // Waiting: the dots by the clock, one sign of it for everything (a
-  // folder, a search, an item opening, sources looked for, a picture).
-  // Over full-screen playback and pictures they are in the corner there.
+  // The waiting dots by the clock, for everything (a folder, a search, an item
+  // opening, a picture). Over full-screen playback they sit in the corner.
   Set("browse_loading", bind_browse_loading_, view_ == View::Browse && browse_pending_);
   Set("busy", bind_busy_, busy_ops_.load() > 0 || photos_.Loading() || DiscoveryShown());
 
@@ -514,8 +507,8 @@ void App::Update() {
   RunReplies();
   NoteSsdpNews(now);
 
-  // Favorites or progress changed (here or in a worker reply): bring the
-  // views that show them up to date, and save now and then.
+  // Favorites or progress changed: refresh the views that show them, and save
+  // now and then.
   if (library_.Generation() != library_seen_) {
     library_seen_ = library_.Generation();
     OnLibraryChanged();
@@ -537,17 +530,14 @@ void App::Update() {
 
   if (bind_watching_) {
     UpdateWatchOverlay();
-    // Once per item: the player keeps reporting the end of the item that
-    // finished until the launch of the next one stops it, which takes a
-    // resolve() and an open. Handled again on every frame meanwhile, each
-    // time from the item being launched, the end walked through the rest of
-    // the folder and left the player at its end.
+    // Once per item: the player keeps reporting the end until the next launch
+    // stops it (a resolve and an open later). Handled on every frame, the end
+    // would walk through the rest of the folder.
     if (!launch_request_ && player_->IsPlaying() && player_->AtEnd())
       HandlePlaybackEnd();
-    // The info bar that came by itself (an item started, a pause, a seek,
-    // the options key) goes after a while without a key; the one select
-    // brought up, for its buttons, stays until back sends it away. A list
-    // of tracks open over it holds it. (The now-playing card always stays.)
+    // An info bar that came by itself (start, pause, seek, options key) goes
+    // after a while without a key; one brought up by select stays until back.
+    // An open track list holds it. The now-playing card always stays.
     if (bind_info_visible_ && !bind_watch_audio_ && !menu_.IsOpen() && !info_stay_ &&
         now > info_deadline_)
       HideWatchInfo();
@@ -609,9 +599,8 @@ void App::Update() {
       menu_.Scrolled();
   }
   settings_.Update();
-  // Focusing a text field is what brings up the system keyboard. It waits
-  // until the field is on screen: a data-if only hides its element
-  // (display: none), and shows it in the context update after the change.
+  // Focusing a text field brings up the system keyboard, so it waits until the
+  // field is shown: data-if only shows it in the update after the change.
   text_.Update();
   sign_in_.Update();
   if (filter_focus_pending_) {
@@ -622,15 +611,14 @@ void App::Update() {
     else if (bar && input && bar->IsVisible() && input->Focus()) {
       filter_focus_pending_ = false;
       scroll_entries_pending_ = true; // the list got shorter
-      // The filter put back in the field is there to be added to: the caret
-      // goes after it (this only holds once the field has the focus).
+      // The caret goes after the restored filter text, ready to add to.
       const int end = (int)static_cast<Rml::ElementFormControlInput*>(input)->GetValue().size();
       static_cast<Rml::ElementFormControlInput*>(input)->SetSelectionRange(end, end);
     }
   }
-  // The list follows what is typed into the filter bar, a key at a time.
-  // (Polled: the field has no change event worth depending on, and the
-  // system keyboard hands over its text all at once anyway.)
+  // The list follows the filter field a key at a time. Polled: the field has no
+  // reliable change event, and the system keyboard hands its text over all at
+  // once anyway.
   if (bind_filter_open_ && !filter_focus_pending_)
     ApplyFilter(FilterFieldText());
   if (preview_at_ > 0.0 && Now() >= preview_at_ && !preview_running_)
@@ -653,8 +641,8 @@ void App::FramePresented() {
 void App::RenderVideo(int width, int height) {
   player_->ServeRenderer();
   // Audio-only: the visualizer is the picture, full screen and behind the
-  // menus alike. It also covers the moment before the player is up, so the
-  // screen never flashes black.
+  // menus. It also covers the moment before the player is up, so the screen
+  // never flashes black.
   if (bind_watching_ && bind_watch_audio_) {
     if (bind_fullscreen_ || bind_video_behind_)
       visualizer_.Render(*player_, width, height, player_->IsPaused());
@@ -665,21 +653,18 @@ void App::RenderVideo(int width, int height) {
   player_->RenderVideo(width, height);
 }
 
-// Home's rows: the focused one at the top, as the streaming apps do, the
-// next one peeking in below it; then the focused card in its row. False
-// when the page does not have the rows yet.
+// Home's rows: the focused one at the top with the next peeking in below, then
+// the focused card within its row. False until the page has the rows.
 bool App::ScrollRows() {
   if (Rml::Element* shelves = document_->GetElementById("shelves")) {
-    // (By the heights the rows have, rather than one figure for them all.)
     Rml::ElementList rows;
     shelves->QuerySelectorAll(rows, ".shelf");
-    // (Not the hidden one the rows are made from, which keeps 'data-for'.)
+    // Skip the hidden template row that keeps 'data-for'.
     rows.erase(std::remove_if(rows.begin(), rows.end(),
                               [](Rml::Element* e) { return e->HasAttribute("data-for"); }),
                rows.end());
-    // Rows just added or taken away are only on the page from the next
-    // update of the data views: until then, measuring would go by the
-    // rows that were.
+    // Rows just added or removed are on the page only after the next data view
+    // update; measuring now would use the old ones.
     if (rows.size() != shelves_.size())
       return false;
     float top = 0.0f;
@@ -738,9 +723,8 @@ App::Scrolled App::EnsureSpanVisible(const char* list_id, float top, float botto
     scroll = row_bottom - view_h;
   scroll = std::max(0.0f, scroll);
   list->SetScrollTop(scroll);
-  // Held short by the end of the list: rows just added may not be laid out
-  // yet. Again next frame (ScrollSettled gives up after a few, at the real
-  // end of a list).
+  // Held short by the end of the list: new rows may not be laid out yet. Retry
+  // next frame (ScrollSettled gives up after a few).
   if (list->GetScrollTop() < scroll - 0.5f)
     return Scrolled::NotLaidOut;
   return Scrolled::Done;
@@ -752,9 +736,8 @@ void App::ShowToast(const std::string& text, const char* icon) {
   Set("toast_icon", bind_toast_icon_, Rml::String(icon ? icon : "ℹ"));
 }
 
-// Every input event SDL delivers goes to the log, and each press to a toast
-// as well, whether anything reacts to it or not: what a TV remote's buttons
-// arrive as (over HDMI-CEC, say) is otherwise anyone's guess.
+// Every SDL input event goes to the log, and each press to a toast: what a TV
+// remote's buttons arrive as (over HDMI-CEC, say) is anyone's guess.
 void App::SetInputTrace(bool on) {
   input_trace_ = on;
   if (!on) {
@@ -782,10 +765,9 @@ void App::ProcessEvent(Rml::Event& event) {
 
   int key = event.GetParameter<int>("key_identifier", 0);
 
-  // A pad's L1 and R1 are PageUp and PageDown, except to full screen
-  // playback and the photo viewer, which tell them from a remote's channel
-  // keys (see gamepad.h): there L1 / R1 are previous / next, and channel up
-  // / down (PageUp / PageDown) next / previous.
+  // A pad's L1/R1 are PageUp/PageDown, except in full-screen playback and the
+  // photo viewer, which tell them apart from a remote's channel keys (see
+  // gamepad.h).
   if (DialogOpen() || !(photos_.IsOpen() || FullscreenPlayback())) {
     if (key == gamepad::kKeyShoulderLeft)
       key = Rml::Input::KI_PRIOR;
@@ -882,11 +864,9 @@ struct LibcManagedSize {
   uint64_t current_inuse_size;
 };
 
-// malloc_stats_fast() answers only when the caller has put the version and
-// size it speaks into the struct first (it refuses anything else, so that a
-// caller with an older layout is not written over). The decompiled check
-// names them the other way round from the struct's own comments, so both
-// readings are tried; one of them is the one this libc wants.
+// malloc_stats_fast() answers only if the struct already holds the version and
+// size the caller speaks. The decompiled check names them the other way round
+// from the struct's comments, so both orders are tried.
 bool ReadLibcHeap(LibcManagedSize& out) {
   for (int attempt = 0; attempt < 2; attempt++) {
     LibcManagedSize managed{};
@@ -910,8 +890,8 @@ std::string MemoryLine() {
   return buf;
 }
 #else
-// On a PC, the process's resident size is the closest thing to the libc heap
-// number a console reports: enough to see a leak while developing.
+// On a PC, the resident size stands in for the libc heap: enough to spot a leak
+// while developing.
 std::string MemoryLine() {
   unsigned long long rss_kb = 0;
   if (FILE* f = std::fopen("/proc/self/statm", "r")) {
@@ -942,7 +922,7 @@ void App::UpdateMemoryOverlay(double now) {
 void App::UpdateBackdrop() {
   std::string uri;
   if (view_ == View::Browse) {
-    // (Not a logo: it is no picture to fill the screen with.)
+    // A logo is no picture to fill the screen with.
     if (const browse::Entry* entry = SelectedEntry(); entry && !ShowsLogo(*entry))
       uri = ArtUri(*entry);
   } else if (const browse::Entry* card = FeaturedCard()) {
@@ -950,8 +930,8 @@ void App::UpdateBackdrop() {
   }
   if (view_ == View::Home)
     UpdateFeature();
-  // Keep the last picture while the next one loads, rather than flash to
-  // nothing between two items that both have art.
+  // Keep the last picture while the next loads, rather than flash blank between
+  // two items with art.
   const std::string path = uri.empty() ? std::string() : ImagePathFor(uri);
   if (!path.empty() || uri.empty())
     Set("backdrop", bind_backdrop_, CoverDecorator(path));

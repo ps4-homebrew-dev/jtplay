@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Playback through libmpv. mpv demuxes, decodes and plays the audio itself;
-// the video is drawn with mpv's OpenGL renderer straight into the window's
-// backbuffer, under the RmlUi document (see Backend::BeginFrame()). Any URL
-// mpv opens plays, which covers everything a DLNA server serves and every
-// plugin's stream (http, https, HLS, ...).
+// Playback through libmpv. mpv demuxes, decodes and plays the audio; the video
+// is drawn by mpv's OpenGL renderer into the window's backbuffer, under the
+// RmlUi document. Anything mpv opens plays: every DLNA stream and every
+// plugin's (http, https, HLS, ...).
 //
 // Audio-only files get a spectrum from an ffmpeg filter in place of the
-// picture ("lavfi-complex"); the visualizer turns it into the background
-// the now-playing card is shown over.
+// picture; the visualizer turns it into the now-playing background.
 #ifndef PLAYER_H
 #define PLAYER_H
 
@@ -55,15 +53,13 @@ public:
   Player();
   ~Player();
 
-  // Main thread, with the window's GL context current: creates the mpv core
-  // and its GL renderer. Without it nothing plays, and Open() says so.
-  // 'fonts_dir' is where subtitles find a font when the system has none
-  // to offer (the console has no fontconfig).
+  // Main thread, with the window's GL context current: creates the mpv core and
+  // its GL renderer. 'fonts_dir' holds subtitle fonts (the console has no
+  // fontconfig).
   bool Initialize(std::string& error, const std::string& fonts_dir = std::string());
   // Main thread, GL context still current.
   void Shutdown();
 
-  // What to open: an address, and what goes with it.
   struct Media {
     std::string url;
     // Sent with every http(s) request for the stream.
@@ -81,10 +77,9 @@ public:
     std::vector<std::string> avoid_audio;
   };
 
-  // Opens 'media' and starts playback at 'start_seconds', replacing whatever
-  // is playing. Blocks until mpv has opened the file or given up on it, or
-  // the cancel token in scope (net::CancelScope) is cancelled; call from a
-  // worker thread.
+  // Opens 'media' at 'start_seconds', replacing whatever plays. Blocks until
+  // mpv opened the file or gave up, or the cancel token in scope
+  // (net::CancelScope) is cancelled; worker thread only.
   bool Open(const Media& media, std::string& error, int64_t start_seconds = 0);
   bool Open(const std::string& url, std::string& error, int64_t start_seconds = 0) {
     Media media;
@@ -92,22 +87,18 @@ public:
     return Open(media, error, start_seconds);
   }
 
-  // Any thread: makes an Open() in progress give up at once (it returns
-  // false with "cancelled"). Does nothing when no open is in progress.
+  // Any thread: makes an Open() in progress fail with "cancelled".
   void AbortOpen();
 
-  // Stops playback.
   void Stop();
 
   bool IsPlaying() const { return active_; }
 
-  // True once the open file has played to its end (or failed mid-way). The
-  // app uses it to leave the player or advance to the next item.
+  // True once the file played to its end (or failed mid-way).
   bool AtEnd() const;
 
-  // Main thread. Draws the current video frame into framebuffer 0 at
-  // width x height; called after the backbuffer has been cleared and
-  // before the UI is rendered over it. Draws nothing for audio-only files.
+  // Main thread. Draws the current video frame into framebuffer 0, after the
+  // clear and before the UI. Nothing for audio-only files.
   void RenderVideo(int width, int height);
 
   // Main thread, after each buffer swap: mpv paces its frames by these.
@@ -117,16 +108,14 @@ public:
   // mpv asks of the render thread (picture buffers for the decoders).
   void ServeRenderer();
 
-  // Runs a libmpv call that waits for the core. On the main thread (the
-  // render thread) that must not simply block, as the core may be waiting
-  // for it: the call runs on a thread of its own while this one keeps
-  // serving mpv. Anywhere else it is just called.
+  // Runs a libmpv call that waits for the core. The render (main) thread must
+  // not block, as the core may be waiting for it: the call gets its own thread
+  // while this one keeps serving mpv. Elsewhere it is just called.
   void Blocking(const std::function<void()>& call);
 
-  // Audio-only files: the current spectrum frame, kSpectrumWidth x
-  // kSpectrumHeight white bars on black (low frequencies left, log scaled
-  // both ways: bar height spans -120..0 dB), rendered into framebuffer
-  // 'fbo'. False when there is none.
+  // Audio-only: the current spectrum, kSpectrumWidth x kSpectrumHeight white
+  // bars on black (lows left, log scaled; bar height spans -120..0 dB),
+  // rendered into framebuffer 'fbo'. False when there is none.
   static constexpr int kSpectrumWidth = 128;
   static constexpr int kSpectrumHeight = 96;
   bool HasSpectrum() const { return vis_aid_ >= 0 && (active_ || opening_); }
@@ -137,31 +126,26 @@ public:
   // Position and duration in microseconds; -1 when unknown.
   int64_t PositionUs() const { return position_us_.load(); }
   int64_t DurationUs() const { return duration_us_.load(); }
-  // False when the duration is only mpv's estimate, e.g. an EDL timeline over
-  // a live stream ("source file ... has unknown duration"), where it trails
-  // the position by a few seconds all the time. Not a basis for "near the end".
+  // False when the duration is mpv's estimate, e.g. an EDL timeline over a live
+  // stream, where it trails the position. Not a basis for "near the end".
   bool DurationReliable() const { return !duration_unreliable_.load(); }
-  // How far ahead of the position the stream is buffered, as a position
-  // in microseconds; -1 when unknown (local files report nothing useful).
+  // Buffered position in microseconds; -1 when unknown (local files report
+  // nothing useful).
   int64_t BufferedUs() const { return buffered_us_.load(); }
   // Seeks by a relative amount; stops a second short of the end.
   void SeekRelative(int64_t delta_us);
   void SetPaused(bool paused);
-  // Returns the new paused state.
   bool TogglePause();
   bool IsPaused() const { return paused_; }
-  // Saves the current video frame (no subtitles or OSD) to 'path'; the
-  // format follows the extension. Blocks until written. False when there
-  // is no video or mpv could not do it.
+  // Saves the current video frame (no subtitles or OSD) to 'path', format by
+  // extension. Blocks until written.
   bool Snapshot(const std::string& path);
 
-  // Playback speed, 1.0 = normal (mpv's; nothing here changes it, and it
-  // is reset to normal for every file).
+  // 1.0 = normal. Reset by mpv for every file.
   double Speed() const { return speed_.load(); }
 
-  // What the stream says is on right now: the song an internet radio
-  // station announces (its ICY title), or a file's own "Artist - Title"
-  // tags. "" when it says nothing. Changes while a station plays.
+  // What the stream says is on now: a radio station's ICY title, or a file's
+  // "Artist - Title" tags. "" when none.
   std::string StreamTitle() const;
 
   // --- Chapters -------------------------------------------------------------
@@ -173,8 +157,8 @@ public:
   bool SeekChapter(int index);
 
   // --- Picture and sound adjustments ----------------------------------------
-  // Sticky across files: they are about the room, not the file. (Only
-  // read from and kept in the settings file; nothing on screen sets them.)
+  // Sticky across files: they are about the room, not the file. Kept in the
+  // settings file only; nothing on screen sets them.
   enum class Fit { Fit, Fill, Stretch, Count };
   void SetFit(Fit fit);
   Fit GetFit() const { return fit_; }
@@ -184,22 +168,18 @@ public:
   // 1.0 = normal.
   void SetSubtitleScale(double scale);
   double SubtitleScale() const { return sub_scale_; }
-  // Dynamic range compression, for watching late without waking the house:
-  // quiet dialogue up, explosions down.
   // Languages tried first when a file opens, as mpv's alang/slang lists
-  // ("swe,eng"); "" = the file's default. A subtitle track in a preferred
-  // language is switched on by itself. Applies from the next file.
+  // ("swe,eng"); "" = the file's default. A subtitle in a preferred language is
+  // switched on. Applies from the next file.
   void SetPreferredLanguages(const std::string& audio, const std::string& subs);
 
   // --- Video tracks -------------------------------------------------------
-  // Label of the track being shown ("h264 1920x1080"); "" when there is
-  // no video.
+  // "" when there is no video.
   std::string CurrentVideoLabel() const;
-  // There is no switching between them: mpv picks the best one when the
-  // file opens (for HLS and DASH the highest-bitrate variant) and that is
-  // what plays. A switch mid-stream cannot be made seamless with mpv on a
-  // live stream: the new variant joins where FFmpeg is reading, seconds
-  // ahead of what is shown, and the picture stops while the sound plays on.
+  // No switching: mpv picks the best track when the file opens (for HLS and
+  // DASH the highest-bitrate variant). A switch can't be seamless on a live
+  // stream: the new variant joins where FFmpeg is reading, seconds ahead of the
+  // picture.
 
   // --- Audio tracks -------------------------------------------------------
   std::vector<AudioTrackInfo> AudioTracks() const;
@@ -225,10 +205,9 @@ private:
   void SetVisualizer(int aid);
   void Command(const char* const* args);
   bool RenderTo(unsigned fbo, int width, int height);
-  // The frame mpv last drew, kept so that the frames in between (and every
-  // frame while paused) are a copy rather than another mpv render call: mpv
-  // allocates a little on every call, whether it has a new frame or not, and
-  // at 60 calls a second that adds up to a steady leak.
+  // The frame mpv last drew. Frames in between (and while paused) are copied
+  // from it instead of another mpv render call, which allocates a little each
+  // time and leaks steadily at 60 calls a second.
   bool EnsureVideoTarget(int width, int height);
   void ReleaseVideoTarget();
   void ResetFileState();
@@ -296,8 +275,8 @@ private:
   std::atomic<int> vtrack_count_{0};
   std::atomic<int> atrack_count_{0};
 
-  // mpv's read-ahead as Initialize() found it (seconds, as mpv prints
-  // them): what files and on-demand streams use. Live ones read less.
+  // mpv's read-ahead as Initialize() found it (seconds): used for files and on-
+  // demand streams. Live ones read less.
   std::string cache_secs_;
   std::string readahead_secs_;
   // mpv's own User-Agent, put back for media that brings none.

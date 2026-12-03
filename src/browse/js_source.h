@@ -37,17 +37,15 @@ public:
   std::vector<std::string> FormerKeys() const override;
 
   bool Browse(const std::string& id, Listing& out, std::string& error) override;
-  // browse(id, next): a script that lists a folder in pages returns
-  // { entries: [...], next: cursor } rather than the array, and is called
-  // again with the cursor for the page after. (The first call has no
-  // second argument.)
+  // browse(id, next): a script listing in pages returns { entries: [...], next:
+  // cursor } and is called again with the cursor (the first call has no second
+  // argument).
   bool BrowsePage(const std::string& id, const std::string& cursor, Listing& out,
                   std::string& next, std::string& error) override;
 
-  // A source can search when its script has a search(query, folderId)
-  // function, which returns entries like browse() does. Whether there is
-  // one is looked up once, when the source is made, so this never has to
-  // enter the script.
+  // When the script has search(query, folderId), returning entries like
+  // browse(). Looked up once when the source is made, so this never enters the
+  // script.
   bool CanSearch(const std::string&) const override { return can_search_; }
   bool Search(const std::string& folder_id, const std::string& query, Listing& out,
               std::string& error) override;
@@ -56,10 +54,9 @@ public:
                   const std::string& cursor, Listing& out, std::string& next,
                   std::string& error) override;
 
-  // Calls the script's resolve(id, entry) when it has one, so a plugin
-  // serving signed URIs can hand out a fresh one per playback, with the
-  // headers and subtitles that go with it. Without a resolve function this
-  // falls back to Source::Resolve().
+  // Calls the script's resolve(id, entry) if it has one, so a plugin with
+  // signed URIs can mint a fresh one per playback, with headers and subtitles.
+  // Otherwise Source::Resolve().
   bool Resolve(const Entry& entry, Playable& out, std::string& error) override;
 
 private:
@@ -78,29 +75,25 @@ private:
 // "" for the key of another kind of source.
 std::string PluginIdOfKey(const std::string& key);
 
-// Every plugin script of the plugin directories, as one provider.
+// Every plugin script in the plugin directories, as one provider.
 //
-// Discover() first brings the set of loaded scripts up to date with what is
-// on disk: new files are loaded, changed ones loaded afresh, deleted ones
-// let go. A plugin can so be added or edited while the app runs, and shows
-// up at the next search of the Plugins tab. An unchanged script keeps its
-// runtime, and with it whatever it has cached.
+// Discover() first syncs the loaded scripts with the disk: new files are
+// loaded, changed ones reloaded, deleted ones dropped, so plugins can be edited
+// while the app runs. An unchanged script keeps its runtime and its caches. A
+// script that fails to load doesn't hold up the others: its message goes into
+// 'error'.
 //
-// A script that fails to load does not hold up the others: what it said is
-// part of 'error', and Discover() still returns the sources of the rest.
-//
-// A file 'settings.ini' in a plugin directory gives plugins' settings, one
-// per line as "<plugin>.<key>=<value>" (a sign-in token, which nobody wants
-// to type with a controller, put there over FTP). It is read with the
-// scripts, when it is new or has changed, and its values replace what the
-// settings were.
+// A 'settings.ini' in a plugin directory sets plugin settings, one
+// "<plugin>.<key>=<value>" per line (e.g. a sign-in token put there over FTP
+// rather than typed with a controller). Read with the scripts when new or
+// changed; its values replace the current ones.
 class JsProvider : public Provider {
 public:
-  // 'dirs' are searched in order; a file name found in a later directory
-  // replaces the one of an earlier (a user's copy overrides the bundled).
+  // 'dirs' are searched in order; a later directory's file replaces an earlier
+  // one's (a user's copy overrides the bundled one).
   JsProvider(std::vector<std::string> dirs, std::shared_ptr<const JsEnvironment> env);
 
-  // Its errors name the plugin they are about; "" says not to prefix them.
+  // Errors name their plugin; "" means no prefix.
   const char* Name() const override { return ""; }
   bool Discover(std::vector<SourcePtr>& out, std::string& error) override;
 
@@ -126,7 +119,7 @@ private:
 };
 
 // The sources of one plugin, as its discover() describes them. False with
-// the reason in 'error' when the script failed to load or discover() did.
+// 'error' when loading or discover() failed.
 bool DiscoverJsSources(const JsPluginPtr& plugin, std::vector<SourcePtr>& out,
                        std::string& error);
 

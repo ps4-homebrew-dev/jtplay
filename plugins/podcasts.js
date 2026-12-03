@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Podcasts: the Apple Podcasts charts, overall, by country and by genre,
-// laid out like the radio plugin.
+// Podcasts: the Apple Podcasts charts, overall, by country and by genre, laid
+// out like the radio plugin.
 //
 // The tree:
 //   /                    Most popular, By country, By genre
@@ -16,36 +16,25 @@
 //                        episode list if the feed cannot be read)
 //   feed:<url>           a show's episodes straight from its RSS feed
 //
-// A show is looked up in the store of the country it was found in: some are
-// only in that store. "apple:<id>" (a show in the US store) is what earlier
-// versions of this plugin made, and is still understood, so favorites made
-// with them keep working.
+// A show is looked up in the store it was found in: some are only there.
+// "apple:<id>" (US store) and "feed:" folders from earlier versions are still
+// understood, so old favorites keep working.
 //
-// Apple has no worldwide chart, so Most popular is the chart of
-// the home country; and nothing like radio-browser's listener counts, so
-// there is no Trending.
+// Apple has no worldwide chart, so Most popular is the home country's; and no
+// listener counts, so there is no Trending. Followed shows are simply jtplay
+// favorites.
 //
-// Shows you follow are kept with jtplay's own favorites ("Add to favorites"
-// in the options menu, on any folder), so there is no list of feeds to edit
-// here. "feed:" folders are still understood, so favorites made with an
-// earlier version of this plugin keep working.
+// Search asks Apple for shows in the whole catalogue, in the store of the
+// country searched from (else the home country's), so any show can be opened
+// and added to favorites.
 //
-// Search (options menu) asks Apple for shows in the whole Podcasts
-// catalogue, not just the chart, and lists them like the chart does, so any
-// show can be opened and added to the favorites. It searches the store of
-// the country it is asked from (inside a country's chart or one of its
-// shows), the home country's from anywhere else. Narrowing what is
-// listed, like the episodes of a show, is the app's own Filter.
+// A show lists its newest MAX_EPISODES episodes, and as many more on request
+// (browse(id, next)): the cursor is the byte offset in the feed where the next
+// episode starts, fetched with a Range header. From a server that ignores
+// Range, only the first FEED_BYTES are to be had.
 //
-// A show lists its newest MAX_EPISODES episodes, and the next as many when
-// more are asked for (browse(id, next)): the cursor is where in the feed, in
-// bytes, the next episode starts, and that part of the feed is asked for
-// with a Range header. Of a server that ignores the header, only the
-// episodes in the first FEED_BYTES of the feed are to be had.
-//
-// Episodes are long enough to count as audiobooks for the app, so they
-// remember where they were stopped, show up under Continue watching and
-// get a tick when finished, like videos do.
+// Episodes are long enough to count as audiobooks for the app, so they resume,
+// show under Continue watching and get a tick when finished.
 
 // The store "apple:<id>" folders of earlier versions are in (see above).
 const LEGACY_COUNTRY = "us";
@@ -144,9 +133,8 @@ const MAX_EPISODES = 200;
 // Shows a search lists, at most (Apple's search serves up to 200).
 const SEARCH_LIMIT = 200;
 
-// Long-running shows have feeds of 10 MB and more, every episode since the
-// first. Only the head of a feed is read (newest episodes come first), which
-// keeps both the download and the plugin's 32 MiB heap in bounds.
+// Long-running shows have feeds of 10 MB and more. Only the head is read
+// (newest episodes first), keeping the download and the plugin heap in bounds.
 const FEED_BYTES = 4 << 20;
 
 const cache = {};
@@ -171,10 +159,9 @@ function getJson(url) {
 }
 
 // FEED_BYTES of a feed from byte 'from' on. Servers that honour Range send
-// just that; for the rest, maxBytes makes the app cut the body short
-// instead of refusing it. Uncompressed, so a byte range is a range of the
-// text. { text, from: where the text starts (0 when the server sent the
-// feed from its start), more: whether the feed goes on past it }.
+// just that; for the rest, maxBytes cuts the body short. Uncompressed, so a
+// byte range is a range of the text. Returns { text, from: where the text
+// starts (0 when the server sent the whole feed), more: whether it goes on }.
 function getFeedPart(url, from) {
     const res = http.get(url, {
         timeout: 20,
@@ -341,11 +328,10 @@ function parseEpisode(item, showImage) {
     };
 }
 
-// A part of a feed: the start of it (with the show's title and picture), or
-// a part further on (starting with an episode), when 'showImage' is the
-// show's picture as the start had it. Besides the episodes, 'stop' is where
-// in the text the first episode not read starts (or the one cut off by the
-// end of the text begins), -1 when the text has no more.
+// A part of a feed: its start (with the show's title and picture), or a part
+// further on (starting with an episode) when 'showImage' is given. Besides the
+// episodes, 'stop' is where the first unread (or cut off) episode starts, -1
+// when there is no more.
 function parseFeed(xml, showImage) {
     const further = showImage !== undefined;
     let pos = nextItem(xml, 0);
@@ -441,9 +427,9 @@ function largeArt(url) {
 }
 
 // A genre's chart, from the store feed (the v2 feed has no genre filter).
-// Its rows are { id: { attributes: { "im:id" } }, "im:name": { label },
-// "im:artist": { label }, "im:image": [{ label }, ...] } -- and a single row
-// rather than a list when the chart has only one.
+// Rows are { id: { attributes: { "im:id" } }, "im:name": { label },
+// "im:artist": { label }, "im:image": [{ label }, ...] }; a single row is
+// not wrapped in a list.
 function browseGenre(genre) {
     const cc = homeCountry();
     return cached("genre:" + cc + ":" + genre, 60, () => {

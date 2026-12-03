@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The Settings page's contents: what can be set, and its choices.
-// (The page itself is ui::SettingsPage.)
+// The Settings page's contents: what can be set, and its choices (the page
+// itself is ui::SettingsPage).
 #include <algorithm>
 #include <cstdlib>
 #include <sstream>
@@ -21,8 +21,8 @@ using namespace appdetail;
 
 namespace {
 
-// Languages offered for audio and subtitles: a code we store, the name we
-// show, and mpv's alang/slang list matching both tag styles files use.
+// Audio and subtitle languages: the stored code, the shown name, and mpv's
+// alang/slang list matching both tag styles files use.
 struct Language {
   const char* code;
   const char* name;
@@ -63,9 +63,8 @@ void App::ApplyLanguages() {
                                  kLanguages[LanguageIndex(sub_lang_)].mpv);
 }
 
-// The page under the Settings tab. Built once: the values are read back
-// from the app each time the rows are made, so a setting changed elsewhere
-// shows as it is.
+// The page under the Settings tab. Built once; values are read back from the
+// app whenever rows are made, so changes made elsewhere show.
 void App::BuildSettings(std::vector<ui::SettingsPage::Item>& out) {
   auto language_names = [] {
     std::vector<std::string> names;
@@ -117,8 +116,8 @@ void App::BuildSettings(std::vector<ui::SettingsPage::Item>& out) {
         : "After " + std::to_string((int)(screensaver_sec_ / 60)) + " min";
     },
     [this](int d) {
-      // Where the setting is among the choices: "Never" is the last; a
-      // delay from an edited settings file counts as the next one up.
+      // Position among the choices: "Never" is last; a delay from an edited
+      // settings file counts as the next one up.
       int i = kSaverCount - 1;
       if (screensaver_sec_ > 0) {
         i = 0;
@@ -136,8 +135,8 @@ void App::BuildSettings(std::vector<ui::SettingsPage::Item>& out) {
       return n ? std::to_string(n) + (n == 1 ? " item" : " items") : std::string("Empty");
     },
     [this](int) { ConfirmForgetContinue(); }, true});
-  // What the plugins ask for (a provider's 'settings', see docs/plugins.md):
-  // a section each, under the plugin's name.
+  // What the plugins ask for (a provider's 'settings', see docs/plugins.md): a
+  // section each, under the plugin's name.
   if (js_provider_) {
     for (const browse::JsPluginPtr& plugin : js_provider_->Plugins()) {
       const size_t first = out.size();
@@ -152,8 +151,8 @@ void App::BuildSettings(std::vector<ui::SettingsPage::Item>& out) {
     "For finding out what a remote's buttons do; off again at the next start.",
     [this] { return std::string(input_trace_ ? "On" : "Off"); },
     [this](int) { SetInputTrace(!input_trace_); }});
-  // A line in the corner with the heap in use, to watch for a leak while
-  // moving through sources. Remembered, unlike Show input.
+  // A corner line with the heap in use, to watch for leaks. Remembered, unlike
+  // Show input.
   out.push_back({"", "Memory overlay",
     "Shows the libc heap in use, in the corner. For watching memory while "
     "browsing; it is remembered.",
@@ -165,9 +164,9 @@ void App::BuildSettings(std::vector<ui::SettingsPage::Item>& out) {
     }});
 }
 
-// One plugin's settings as rows: of the Settings page, or of the plugin's
-// own menu ('menu' opens it, see OpenPluginMenu). The values live in
-// plugin_settings_, where the scripts read them.
+// One plugin's settings as rows, of the Settings page or the plugin's own menu
+// ('menu' opens it, see OpenPluginMenu). The values live in plugin_settings_,
+// where the scripts read them.
 void App::AddPluginSettings(const std::shared_ptr<browse::JsPlugin>& plugin,
                             std::vector<ui::SettingsPage::Item>& out, std::function<void()> menu) {
   const std::string id = plugin->Id();
@@ -196,7 +195,7 @@ void App::AddPluginSettings(const std::shared_ptr<browse::JsPlugin>& plugin,
             SaveSettings();
             return;
           }
-          // A secret is typed afresh; it is not shown back.
+          // A secret is typed afresh, never shown back.
           const std::string initial =
             spec.secret ? std::string() : plugin_settings_->Get(id, spec.key, spec.fallback);
           OpenTextEntry(spec.label, initial, kTextSettingMaxLength, spec.secret,
@@ -218,8 +217,8 @@ void App::AddPluginSettings(const std::shared_ptr<browse::JsPlugin>& plugin,
           plugin_settings_->Set(id, spec.key, spec.options[i].first);
           SaveSettings();
         };
-        // Select on a long list of choices (every country there is)
-        // lists them, rather than stepping to the next.
+        // Select on a long list of choices (every country) lists them instead
+        // of stepping.
         if (d == 0 && spec.options.size() > kChoiceMenuFrom) {
           std::vector<std::string> labels;
           for (const auto& option : spec.options)
@@ -269,11 +268,11 @@ void App::OpenChoiceMenu(const std::string& title, const std::vector<std::string
 // Settings
 // ---------------------------------------------------------------------------
 
-// A handful of "key=value" lines; unknown keys and bad values are ignored,
-// so the file never stops the app from starting.
+// A handful of "key=value" lines; unknown keys and bad values are ignored, so
+// the file never stops the app from starting.
 void App::LoadSettings() {
-  // As the library: an empty or missing file (a power cut) falls back on
-  // the copy from the last start.
+  // As for the library: an empty or missing file (power loss) falls back on the
+  // copy from the last start.
   std::string text;
   bool restored = false;
   util::ReadWithBackup(settings_path_, text, [](const std::string&) { return true; }, restored);
@@ -328,8 +327,8 @@ void App::LoadSettings() {
     } else if (key == "sub_scale") {
       player_->SetSubtitleScale(std::clamp(std::atof(value.c_str()), 0.5, 2.5));
     } else if (key.compare(0, 4, "smb.") == 0) {
-      // "smb.<host>.user" and "smb.<host>.password": a server's sign-in
-      // (the host name has dots of its own; the field is after the last).
+      // "smb.<host>.user" and "smb.<host>.password": a server's sign-in (the
+      // host has dots of its own; the field follows the last).
       const size_t dot = key.rfind('.');
       const std::string host = dot > 4 ? key.substr(4, dot - 4) : std::string();
       const std::string field = key.substr(dot + 1);
@@ -338,8 +337,8 @@ void App::LoadSettings() {
       else if (!host.empty() && field == "password")
         smb_sign_ins_[host].second = value;
     } else if (key.compare(0, 7, "plugin.") == 0) {
-      // "plugin.<plugin id>.<setting>": a plugin's own (see BuildSettings).
-      // Kept as found, whether or not that plugin is around this time.
+      // "plugin.<plugin id>.<setting>" (see BuildSettings). Kept whether or not
+      // that plugin is around this time.
       plugin_settings_->SetNamed(key.substr(7), value);
     }
   }
@@ -377,11 +376,10 @@ void App::SaveSettings() {
   for (const auto& sign_in : smb_sign_ins_)
     out << "smb." << sign_in.first << ".user=" << sign_in.second.first << "\n"
         << "smb." << sign_in.first << ".password=" << sign_in.second.second << "\n";
-  // Whole or not at all: a console switched off mid-write must not come
-  // back with half its settings. Written on the Disk lane, which keeps the
-  // fsync out of the frame the setting was changed in; one after another
-  // there, so the last change is the one that stays. Before the lanes run
-  // (a restored file, at start) and after they stop, here.
+  // All or nothing: a console switched off mid-write must not lose half its
+  // settings. Written on the Disk lane, keeping the fsync out of the frame;
+  // sequentially, so the last change wins. Before the lanes run and after they
+  // stop, written here.
   auto write = [path = settings_path_, text = out.str()] {
     if (!util::WriteFileAtomic(path, text))
       Rml::Log::Message(Rml::Log::LT_WARNING, "Cannot write %s: %s", path.c_str(),

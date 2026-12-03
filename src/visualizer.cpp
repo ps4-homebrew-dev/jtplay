@@ -26,8 +26,8 @@ void main() {
 }
 )";
 
-// The scene. Coordinates: uv in 0..1 (y up), p = uv centred on x with the
-// aspect ratio applied, so circles stay round.
+// The scene. uv in 0..1 (y up); p = uv centred on x with the aspect applied, so
+// circles stay round.
 const char* kFragmentShader = R"(#version 330
 in vec2 v_uv;
 out vec4 frag;
@@ -72,9 +72,8 @@ float fbm(vec2 p) {
 float level(float x) { return texture(u_bands, vec2(x, 0.25)).r; }
 float peak(float x)  { return texture(u_bands, vec2(x, 0.75)).r; }
 
-// Height of the spectrum range above the horizon at screen x (0..1):
-// mirrored, the bass at both edges framing the card, the treble meeting in
-// the middle behind it.
+// Height of the range above the horizon at screen x (0..1): mirrored, the bass
+// at both edges framing the card, the treble meeting in the middle behind it.
 float ridgeAt(float x, out float f) {
   f = (1.0 - clamp(abs(x - 0.5) * 2.0, 0.0, 1.0)) * 0.97 + 0.015;
   return kHorizon + 0.012 + 0.32 * level(f);
@@ -120,8 +119,7 @@ void main() {
 
     // --- The spectrum range on the horizon ------------------------------------
     if (uv.y < ridge) {
-      // Lit from the top, with a faint bar structure so it reads as the
-      // spectrum it is.
+      // Lit from the top, with a faint bar structure so it reads as a spectrum.
       float k = (uv.y - kHorizon) / max(ridge - kHorizon, 1e-3);
       float bars = 0.7 + 0.3 * smoothstep(0.08, 0.2, abs(fract(f * 32.0) - 0.5));
       vec3 body = mix(kNight * 2.0, tint(f) * (0.20 + 0.25 * level(f)), k * k) * bars;
@@ -261,8 +259,8 @@ bool Visualizer::EnsureGl() {
 
   glGenVertexArrays(1, &vao_);
 
-  // Band levels as a texture: linear filtering interpolates between bands
-  // for free, so the range is a smooth curve rather than steps.
+  // Band levels as a texture: linear filtering interpolates between bands, so
+  // the range is a smooth curve rather than steps.
   glGenTextures(1, &bands_tex_);
   glBindTexture(GL_TEXTURE_2D, bands_tex_);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, kBands, 2, 0, GL_RED, GL_FLOAT, nullptr);
@@ -294,8 +292,8 @@ bool Visualizer::EnsureScene(int width, int height) {
 }
 
 bool Visualizer::ReadSpectrum(Player& player, float* target) {
-  // mpv draws the current spectrum frame: white bars on black, one column
-  // per frequency (log spaced), height = level (dB, log scaled).
+  // mpv draws the current spectrum: white bars on black, one column per
+  // frequency (log spaced), height = level (dB, log scaled).
   glBindFramebuffer(GL_FRAMEBUFFER, spec_fbo_);
   glViewport(0, 0, Player::kSpectrumWidth, Player::kSpectrumHeight);
   glClearColor(0.f, 0.f, 0.f, 1.f);
@@ -310,8 +308,8 @@ bool Visualizer::ReadSpectrum(Player& player, float* target) {
                GL_UNSIGNED_BYTE, pixels_.data());
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-  // Column height = lit pixels in it, whichever way up mpv drew; two
-  // columns to a band.
+  // Column height = lit pixels in it, whichever way up mpv drew; two columns
+  // per band.
   constexpr int kPerBand = Player::kSpectrumWidth / kBands;
   bool any = false;
   for (int b = 0; b < kBands; b++) {
@@ -321,10 +319,9 @@ bool Visualizer::ReadSpectrum(Player& player, float* target) {
       for (int y = 0; y < Player::kSpectrumHeight; y++)
         lit += pixels_[((size_t)y * Player::kSpectrumWidth + x) * 4] > 96;
     }
-    // Bars span -120..0 dB; music lives in the top part of that. Map
-    // -70..-10 dB onto 0..1, tilted up with frequency (+3 dB/octave from
-    // the lower mids, as music falls off towards the treble and the top
-    // of the range would otherwise never move).
+    // Bars span -120..0 dB; music lives near the top. Map -70..-10 dB onto
+    // 0..1, tilted up +3 dB/octave from the lower mids, as music falls off
+    // towards the treble, which would otherwise never move.
     const float frac = (float)lit / (float)(kPerBand * Player::kSpectrumHeight);
     const float db = (frac - 1.f) * 120.f;
     const float octaves = 9.f * (float)b / kBands; // ~20 Hz .. 10 kHz
@@ -339,16 +336,16 @@ void Visualizer::Analyze(const float* target, bool have, float dt, bool paused) 
   float idle[kBands];
   float smooth[kBands];
   if (have) {
-    // A little blur across neighbouring bands: one noisy FFT bin should
-    // not make a needle, the range is to read as a landscape.
+    // A little blur across neighbouring bands: one noisy bin shouldn't make a
+    // needle in what should read as a landscape.
     for (int b = 0; b < kBands; b++) {
       const float l = target[std::max(0, b - 1)], r = target[std::min(kBands - 1, b + 1)];
       smooth[b] = 0.25f * l + 0.5f * target[b] + 0.25f * r;
     }
     target = smooth;
   } else {
-    // No audio: a slow travelling swell, so the scene breathes rather than
-    // freezing (paused, loading, between tracks).
+    // No audio (paused, loading, between tracks): a slow travelling swell, so
+    // the scene breathes rather than freezes.
     for (int b = 0; b < kBands; b++) {
       const float t = (float)b / kBands;
       const float s = 0.5f + 0.5f * std::sin(time_ * 0.8f - t * 4.0f);

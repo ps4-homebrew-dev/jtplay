@@ -1,31 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The background for audio-only playback: an OpenGL scene that moves with
-// the music.
+// The background for audio-only playback: an OpenGL scene that moves with the
+// music.
 //
-// mpv has no PCM tap, so the audio reaches us as a picture: for audio-only
-// files the player's lavfi graph renders a tiny white-on-black bar spectrum
-// (Player::kSpectrumWidth x kSpectrumHeight) as the "video". mpv presents
-// those frames against its audio clock, so whatever frame it hands over is
-// the spectrum of what is audible right now. Each frame the visualizer has
-// mpv render that frame into an offscreen framebuffer, reads the few KiB
-// back, and turns bar heights into band levels.
+// mpv has no PCM tap, so the audio arrives as a picture: for audio-only files
+// the player's lavfi graph renders a tiny bar spectrum (Player::kSpectrumWidth
+// x kSpectrumHeight) as the "video", presented against mpv's audio clock, so it
+// matches what is audible now. Each frame the visualizer has mpv render it
+// offscreen, reads the few KiB back, and turns bar heights into band levels.
 //
-// From there it is the PS5 visualizer's analysis (fast attack / slow
-// release, peak caps, broadband energy, spectral centroid for the hue, a
-// bass-over-its-mean beat detector) driving a full-screen shader instead of
-// software-rendered geometry:
+// The analysis follows the PS5 visualizer (fast attack / slow release, peak
+// caps, broadband energy, spectral centroid for the hue, a beat detector on
+// bass over its mean), driving a full-screen shader:
 //
 //   - a night sky with drifting aurora and twinkling stars
 //   - a soft glow behind the now-playing card, pulsing with the bass
-//   - the spectrum as a mirrored mountain range on the horizon (bass in the
-//     middle, treble towards the edges), with its reflection
-//   - a perspective grid floor rolling towards the viewer, faster when the
-//     music is louder, flashing on beats
+//   - the spectrum as a mirrored mountain range on the horizon, with its
+//     reflection
+//   - a perspective grid floor rolling towards the viewer, faster when
+//     louder, flashing on beats
 //
-// The scene is drawn at half resolution and scaled up with linear
-// filtering: it is all soft light, and the saved fill rate is what keeps it
-// cheap on the console's GPU.
+// Drawn at half resolution and scaled up: it is all soft light, and the saved
+// fill rate keeps it cheap on the console's GPU.
 //
 // Main thread only, with the window's GL context current.
 #ifndef VISUALIZER_H
@@ -43,9 +39,9 @@ public:
   Visualizer();
   ~Visualizer();
 
-  // Draws the scene into framebuffer 0 at width x height, from the
-  // player's current spectrum. 'paused' settles it into a slow idle swell.
-  // Leaves GL with no program, VAO, texture or framebuffer of its own bound.
+  // Draws the scene into framebuffer 0 from the player's current spectrum.
+  // 'paused' settles it into a slow idle swell. Leaves none of its GL objects
+  // bound.
   void Render(Player& player, int width, int height, bool paused);
 
   // Drops the analysis state, e.g. when a new track starts.
@@ -61,7 +57,6 @@ private:
   bool ReadSpectrum(Player& player, float* target);
   void Analyze(const float* target, bool have, float dt, bool paused);
 
-  // GL objects (0 = not created).
   unsigned program_ = 0;
   unsigned vao_ = 0;
   unsigned spec_fbo_ = 0, spec_tex_ = 0;    // mpv renders the spectrum here
@@ -70,13 +65,11 @@ private:
   int scene_w_ = 0, scene_h_ = 0;
   bool gl_failed_ = false;
 
-  // Uniform locations.
   int u_time_ = -1, u_aspect_ = -1, u_energy_ = -1, u_bass_ = -1;
   int u_beat_ = -1, u_hue_ = -1, u_bands_ = -1, u_idle_ = -1;
 
   std::vector<uint8_t> pixels_;
 
-  // Analysis.
   float band_[kBands] = {};
   float peak_[kBands] = {};
   float energy_ = 0.f;

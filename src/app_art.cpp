@@ -54,11 +54,10 @@ std::string App::EdgeColorOf(const std::string& path) {
 }
 
 std::string App::ImagePathFor(const std::string& uri, bool thumb) {
-  // Anything shown large (details, backdrop, now playing, the photo viewer)
-  // uses the screen-sized copy, so a camera original never becomes a
-  // texture. artcache answers for an already-made copy without any I/O;
-  // everything else goes to the artwork thread, because RmlUi wants a path
-  // now and the download is a blocking request.
+  // Anything shown large (details, backdrop, now playing, photo viewer) uses
+  // the screen-sized copy, so a camera original never becomes a texture.
+  // artcache answers for an existing copy without I/O; the rest goes to the
+  // artwork thread, as RmlUi wants a path now.
   std::string path;
   const artcache::Status status =
     thumb ? artcache::LookupThumb(uri, path) : artcache::LookupScreen(uri, path);
@@ -79,8 +78,8 @@ std::string App::ImagePathFor(const std::string& uri, bool thumb) {
   {
     std::lock_guard<std::mutex> lock(art_mutex_);
     art_queue_.emplace_front(uri, thumb);
-    // Scrolling fast through a big wall asks for far more than it shows;
-    // what fell off the end is asked for again if it comes back on screen.
+    // Fast scrolling through a big wall asks for far more than it shows; what
+    // falls off is asked again if it comes back on screen.
     while (art_queue_.size() > kArtQueueMax) {
       const auto& dropped = art_queue_.back();
       image_inflight_.erase((dropped.second ? "t:" : "f:") + dropped.first);
@@ -95,10 +94,9 @@ std::string App::ImagePathFor(const std::string& uri, bool thumb) {
 // Textures
 // ---------------------------------------------------------------------------
 //
-// RmlUi keeps every image it loaded for good, so every path handed to the
-// UI is noted, and a sweep releases those no binding uses. A path must be
-// unused on two sweeps in a row: a binding just changed may still draw its
-// old image once.
+// RmlUi keeps every image it loads, so every path handed to the UI is noted,
+// and a sweep releases those no binding uses. A path must be unused on two
+// sweeps in a row: a binding just changed may still draw its old image once.
 
 namespace {
 
@@ -194,10 +192,9 @@ void App::RefreshImageBindings() {
       const std::string uri = ArtUri(*entry);
       detail = ImagePathFor(uri);
       logo = !detail.empty() && ShowsLogo(*entry);
-      // The colour around a logo, from its thumbnail rather than the
-      // screen-sized copy shown: the same border, a twentieth of the pixels
-      // to decode (on this thread). Until the thumbnail is there, none; its
-      // arrival refreshes these bindings.
+      // The colour around a logo, from its thumbnail rather than the screen
+      // copy: the same border, a twentieth of the pixels to decode. None until
+      // the thumbnail arrives, which refreshes these bindings.
       if (logo) {
         const std::string thumb = ImagePathFor(uri, true);
         if (!thumb.empty())
@@ -219,6 +216,5 @@ void App::RefreshImageBindings() {
   UpdateBackdrop();
 }
 
-// The selected item's artwork behind everything: at home, the featured
-// card's, large across the top as the banner's picture; while browsing,
-// the selection's, dim (Kodi's fanart).
+// The selection's artwork behind everything: at home the featured card's, large
+// as the banner; while browsing, dimmed (Kodi's fanart).

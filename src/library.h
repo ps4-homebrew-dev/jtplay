@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The user's own library on top of the browsable sources: favorites (any
-// folder or item, from any source), playback progress (resume points,
-// where they were played from, and watched marks), what was played lately,
-// the sources seen so far (so the list of sources is there before they are
-// found again), where each was left and how folders are shown (list or
-// grid). All of it is remembered across
-// restarts in one small XML file in the cache directory.
+// The user's library on top of the sources: favorites (any folder or item, from
+// any source), playback progress, recently played, the sources seen so far,
+// where each was left and how folders are shown. Kept across restarts in one
+// small XML file in the cache directory.
 //
-// Everything is stored against a Ref: the key of the source an entry came
-// from (browse::Source::Key()) and the entry as that source listed it. The
-// LibrarySource below turns the stored refs back into a browsable source
-// ("Favorites", "Continue watching") by handing every browse and resolve to
-// the source the ref names, as long as that source is around.
+// Everything is stored against a Ref: a source key plus the entry as that
+// source listed it. LibrarySource turns stored refs back into a browsable
+// source ("Favorites", "Continue watching") by handing each request to the
+// source the ref names, while that source is around.
 #ifndef LIBRARY_H
 #define LIBRARY_H
 
@@ -88,9 +84,8 @@ class Library {
 public:
   // Reads 'path' if it exists; later Save()s write there.
   void Load(const std::string& path);
-  // Writes the file if anything changed since the last save. Any thread:
-  // the library is only locked while it is put into words, not while those
-  // are written out, so the main thread is not held up by the disk.
+  // Writes the file if anything changed. Any thread: the lock is held only
+  // while serializing, not while writing to disk.
   void Save();
 
   bool IsFavorite(const std::string& source_key, const std::string& id) const;
@@ -103,9 +98,8 @@ public:
   // Every favorite, in whatever folder, in the order they were added.
   std::vector<Ref> Favorites() const;
 
-  // The folders favorites are sorted into. A favorite is in one folder or
-  // none (the top), as is a folder; folders are listed in the order they
-  // were made, favorites in the order they were added.
+  // Favorites and folders in 'folder' ("" for the top): folders in the order
+  // made, favorites in the order added.
   std::vector<Ref> FavoritesIn(const std::string& folder) const;
   std::vector<FavoriteFolder> FavoriteFolders() const; // all of them
   // How many folders and favorites each folder holds, by its id.
@@ -149,10 +143,9 @@ public:
   // Artwork remembered for an item (a snapshot of where it was stopped),
   // or "".
   std::string ImageFor(const std::string& source_key, const std::string& id) const;
-  // Puts 'image' in place of 'was' as an unfinished item's artwork: a
-  // snapshot taken in the background, once it is on disk. False (and
-  // nothing changed) when the item is not unfinished any more, or has
-  // other artwork by now.
+  // Swaps 'was' for 'image' (a background snapshot now on disk) as an
+  // unfinished item's artwork. False, changing nothing, if the item is no
+  // longer unfinished or has other artwork by now.
   bool ReplaceResumeImage(const std::string& source_key, const std::string& id,
                           const std::string& was, const std::string& image);
   // Where an item with a resume point was played from, so that resuming
@@ -169,16 +162,13 @@ public:
   void AddRecent(const Ref& ref);
   std::vector<Recent> RecentItems() const;
 
-  // The sources seen: most opened first, then the order they were found
-  // in. Remember adds one or updates what it says about itself; Used
-  // counts an opening.
+  // Sources seen: most opened first, then in the order found. Remember adds or
+  // updates one; Used counts an opening.
   void RememberSource(const KnownSource& source);
-  // Moves everything kept under a source's old key (favorites, progress,
-  // recents, places, views, ids inside favorite folders) to its new one, as
-  // when the way a key is made changes. 'rewrite', if given, turns each of
-  // the source's ids (and an entry's uri and image) into what it is under
-  // the new key, as a drive found at another mount point has its files at
-  // other paths. True if anything was moved.
+  // Moves everything kept under a source's old key to its new one, as when the
+  // key scheme changes. 'rewrite', if given, maps each of the source's ids (and
+  // entry uris and images) to the new key's form, e.g. a drive found at another
+  // mount point. True if anything moved.
   bool RenameSource(const std::string& old_key, const std::string& new_key,
                     const std::function<std::string(const std::string&)>& rewrite = nullptr);
   // Up to 'max' ids of entries kept under 'source_key' (favorites, then
@@ -191,15 +181,13 @@ public:
   std::vector<KnownSource> KnownSources() const;
   bool FindKnownSource(const std::string& key, KnownSource& out) const;
 
-  // Where each source was left, to open it there again; an empty list
-  // forgets it. Not a change of the library as views see it (no new
-  // generation): nothing on screen shows it.
+  // Where each source was left; an empty list forgets it. Doesn't bump the
+  // generation: nothing on screen shows it.
   void SetPlace(const std::string& source_key, const std::vector<PlaceLevel>& levels);
   std::vector<PlaceLevel> Place(const std::string& source_key) const;
 
-  // How a folder is shown, if it was ever set for it: as a grid, or a
-  // list. False when not (the app then goes by the folder above it). Not
-  // a change views need to know of either.
+  // A folder's list/grid view, if ever set. False when not (the app then goes
+  // by the parent). Doesn't bump the generation either.
   void SetView(const std::string& source_key, const std::string& id, bool grid);
   bool GetView(const std::string& source_key, const std::string& id, bool& grid) const;
 
@@ -270,25 +258,20 @@ private:
 std::string EncodeId(const std::string& source_key, const std::string& id);
 bool DecodeId(const std::string& encoded, std::string& source_key, std::string& id);
 
-// Under Favorites, a folder of them (FavoriteFolder) is listed under an id
-// of its own ("fav:<id>"), which no entry of a source has there (theirs are
-// encoded, above).
+// A favorite folder's entry id ("fav:<id>"), which no encoded source id can be.
 std::string FavoriteFolderEntryId(const std::string& folder);
 bool FavoriteFolderFromEntryId(const std::string& entry_id, std::string& folder);
 
-// A saved search: a favorite that searches its source again whenever it is
-// opened (from 'folder', the source's id of the folder searched from). Its
-// id, as the source's own ids are kept, is one no source hands out; below
-// a favorite (LibrarySource) it is listed by searching rather than
-// browsing, in pages as either.
+// A saved search: a favorite that searches its source again when opened, from
+// 'folder'. Its id is one no source hands out; under LibrarySource it is listed
+// by searching instead of browsing.
 std::string SavedSearchId(const std::string& folder, const std::string& query);
 bool ParseSavedSearchId(const std::string& id, std::string& folder, std::string& query);
 
 class LibrarySource : public browse::Source {
 public:
-  // Sources: the list of every source (the app makes its root listing,
-  // see App::OpenSourcesList); searched there, it searches the library (by
-  // name) and every source that can search, and lists what they found.
+  // Sources: every source (the app builds the root, see App::OpenSourcesList);
+  // a search there covers the library by name and every source that can search.
   enum class Kind { Favorites, ContinueWatching, Sources };
 
   LibrarySource(Kind kind, Library& library, SourceRegistry& registry);
@@ -304,10 +287,8 @@ public:
   // listed whole).
   bool BrowsePage(const std::string& id, const std::string& cursor, browse::Listing& out,
                   std::string& next, std::string& error) override;
-  // Below a favorite folder the original source searches, if it can; of
-  // the roots, that of Sources (everything, see above) and those of
-  // Favorites and the folders made to sort them (what is in them, see
-  // SearchFavorites).
+  // Below a favorite folder, if the original source can search; at the roots,
+  // Sources (everything) and Favorites and its folders (see SearchFavorites).
   bool CanSearch(const std::string& folder_id) const override;
   bool Search(const std::string& folder_id, const std::string& query,
               browse::Listing& out, std::string& error) override;

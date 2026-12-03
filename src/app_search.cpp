@@ -20,8 +20,8 @@ using namespace appdetail;
 
 namespace {
 
-// What was typed into a field: without the newline a Return also arrives as
-// (see RmlUi_Platform_SDL.cpp), and without spaces at either end.
+// Field text without the newline a Return also arrives as (see
+// RmlUi_Platform_SDL.cpp) and without surrounding spaces.
 
 } // namespace
 
@@ -29,8 +29,8 @@ void App::OpenFilter() {
   if (view_ != View::Browse || path_.empty() || FullscreenPlayback() || photos_.IsOpen())
     return;
   CancelForegroundLaunch(); // the list is about to change under it
-  // The bar is only hidden between uses (data-if), so the field still holds
-  // whatever it held last: put this folder's filter back in, to be edited.
+  // The bar is only hidden between uses (data-if), so the field still holds its
+  // last text: put this folder's filter back, to be edited.
   if (Rml::Element* input = document_->GetElementById("filter-input"))
     static_cast<Rml::ElementFormControl*>(input)->SetValue(path_.back().filter);
   filter_focus_pending_ = true;
@@ -39,7 +39,7 @@ void App::OpenFilter() {
 
 void App::CloseFilter() {
   filter_focus_pending_ = false;
-  // Losing the focus is what takes the system keyboard down again.
+  // Losing the focus takes the system keyboard down.
   if (Rml::Element* input = document_->GetElementById("filter-input"))
     input->Blur();
   Set("filter_open", bind_filter_open_, false);
@@ -51,8 +51,8 @@ void App::ClearFilter() {
   ApplyFilter(std::string());
 }
 
-// Narrows (or widens) the list on screen to 'text', keeping the selection on
-// the same entry when it is still there.
+// Narrows (or widens) the list to 'text', keeping the selection on the same
+// entry if it is still there.
 void App::ApplyFilter(const std::string& text) {
   BrowseLevel* level = CurrentLevel();
   if (!level || level->filter == text)
@@ -71,7 +71,6 @@ std::string App::FilterFieldText() const {
   Rml::Element* element = document_ ? document_->GetElementById("filter-input") : nullptr;
   if (!element)
     return {};
-  // The field is an <input>, which is a form control.
   return ui::Trimmed(static_cast<Rml::ElementFormControl*>(element)->GetValue());
 }
 
@@ -96,15 +95,15 @@ void App::HandleKeyFilter(Rml::Event& event, int key) {
     CloseFilter();
     return;
   case Rml::Input::KI_BACK:
-    // Backspace belongs to the field. With nothing in it, back (a
-    // controller's circle button too) closes the bar.
+    // Backspace belongs to the field. When empty, back (also a controller's
+    // circle) closes the bar.
     if (FilterFieldText().empty()) {
       event.StopPropagation();
       CloseFilter();
     }
     return;
-  // The list stays in reach while typing; left, right, home and end are
-  // the field's.
+  // The list stays in reach while typing; left, right, home and end belong to
+  // the field.
   case Rml::Input::KI_UP:
     event.StopPropagation();
     MoveSelection(view_mode_ == ViewMode::Grid ? -kGridColumns : -1);
@@ -148,9 +147,9 @@ void App::OpenSearch() {
     ShowToast(hint.empty() ? "This source cannot search" : hint, icon::kSearch);
     return;
   }
-  // "Search Podcasts"; under Favorites it is the favorite's own source that
-  // is asked, whose name is not at hand. A folder of favorites (or the
-  // top of them) is searched as what is in it: "Search Movies".
+  // "Search Podcasts"; under Favorites the favorite's own source is asked,
+  // whose name is not at hand. A favorites folder is searched as its contents:
+  // "Search Movies".
   const bool library = LibraryView(current_source_);
   const bool everything = current_source_ == sources_source_ && SearchScope() == 0;
   const BrowseLevel& from = path_[SearchScope()];
@@ -172,9 +171,8 @@ void App::OpenTextEntry(const std::string& title, const std::string& initial,
 }
 
 // Asks the source's backend for 'query' (Source::Search, from the folder on
-// screen). The hits become a level of their own above the folder, or replace
-// the one on top when that is a list of hits, so back always returns to the
-// folder.
+// screen). The hits become a level above the folder, or replace a top level of
+// hits, so back always returns to the folder.
 void App::RequestSearch(const std::string& query) {
   if (!current_source_ || path_.empty())
     return;
@@ -219,7 +217,7 @@ void App::RequestSearch(const std::string& query) {
       if (replace)
         path_.pop_back();
       BrowseLevel level;
-      // Never the id of a folder: the play order and the like are keyed on it.
+      // Never a folder's id: the play order and the like are keyed on it.
       level.id = "search:" + folder + "\n" + query;
       level.name = "Search: " + query;
       level.query = query;

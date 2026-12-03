@@ -17,8 +17,7 @@ using namespace appdetail;
 
 namespace {
 
-// ASCII lower-casing; the bytes of other characters are left alone, so those
-// match in the case they were typed in.
+// ASCII lower-casing; other characters only match in the case typed.
 std::string Lower(std::string s) {
   for (char& c : s) {
     if (c >= 'A' && c <= 'Z')
@@ -27,7 +26,6 @@ std::string Lower(std::string s) {
   return s;
 }
 
-// The words of a filter, lower-cased.
 std::vector<std::string> FilterWords(const std::string& filter) {
   std::vector<std::string> words;
   const std::string q = Lower(filter);
@@ -43,8 +41,8 @@ std::vector<std::string> FilterWords(const std::string& filter) {
   return words;
 }
 
-// Whether the name or the description of 'e' holds every one of 'words'
-// (no words: everything matches).
+// Whether the name or description of 'e' holds every one of 'words' (no words:
+// everything matches).
 bool MatchesFilter(const browse::Entry& e, const std::vector<std::string>& words) {
   if (words.empty())
     return true;
@@ -63,19 +61,18 @@ bool MatchesFilter(const browse::Entry& e, const std::vector<std::string>& words
 // ---------------------------------------------------------------------------
 
 // Rebuilds level.entries from level.raw in the current order, keeping the
-// selection on the same entry. Folders stay on top (in Favorites, the
-// folders made for them above favorite folders); entries that do not
-// know the sort key (no size, no date) go last in either direction, and
-// ties fall back to the name.
+// selection on the same entry. Folders stay on top (in Favorites, the user's
+// folders first); entries without the sort key (no size, no date) go last
+// either way, and ties fall back to the name.
 void App::SortLevel(BrowseLevel& level) const {
   std::string selected;
   if (level.selection >= 0 && level.selection < (int)level.entries.size())
     selected = level.entries[level.selection].id;
-  // On "Load more", which stays at the end.
+  // On "Load more", which stays last.
   const bool on_more = !level.next.empty() && level.selection >= (int)level.entries.size();
 
-  // Sort indices into raw (so Default can use the source order as its key),
-  // of the entries that pass the filter.
+  // Indices into raw of the entries passing the filter (so Default can sort by
+  // source order).
   const std::vector<std::string> words = FilterWords(level.filter);
   std::vector<size_t> order;
   order.reserve(level.raw.size());
@@ -101,9 +98,8 @@ void App::SortLevel(BrowseLevel& level) const {
     return (mode == SortMode::Date && e.date <= 0) ||
            (mode == SortMode::Size && e.size < 0);
   };
-  // A folder of favorites (only Favorites lists them), any other folder,
+  // A favorites folder (see library::FavoriteFolderEntryId), any other folder,
   // anything else.
-  // (Their ids: see library::FavoriteFolderEntryId.)
   auto rank = [](const browse::Entry& e) {
     return e.id.compare(0, 4, "fav:") == 0 ? 0 : e.IsFolder() ? 1 : 2;
   };
@@ -156,8 +152,8 @@ void App::SetSort(SortMode mode, bool descending) {
   scroll_entries_pending_ = true;
 }
 
-// Each key starts in the direction people usually want it: names A-Z,
-// newest and largest first.
+// Each key starts in the direction usually wanted: names A-Z, newest and
+// largest first.
 void App::CycleSortMode(int direction) {
   const int count = (int)SortMode::Count;
   const SortMode next =
@@ -165,10 +161,9 @@ void App::CycleSortMode(int direction) {
   SetSort(next, next == SortMode::Date || next == SortMode::Size);
 }
 
-// The order in words, for the list header: neither font has arrows, and
-// "Date ▼" leaves the reader to work out which end is new.
-// The order in the words of what it is sorted by ("Newest first"): by
-// the list's count, and as the options menu's Order.
+// The order in words ("Newest first"), for the list header and the options
+// menu: neither font has arrows, and "Date ▼" leaves the reader to work out
+// which end is new.
 std::string App::SortOrderLabel() const {
   switch (sort_mode_) {
   case SortMode::Name: return sort_desc_ ? "Z–A" : "A–Z";
@@ -187,8 +182,8 @@ std::string App::SortLabel() const {
   }
 }
 
-// The right-hand column of a row, Kodi style: whatever the list is sorted
-// by, so the order explains itself; otherwise duration, then size.
+// The row's right-hand column, Kodi style: whatever the list is sorted by, so
+// the order explains itself; otherwise duration, then size.
 std::string App::EntryMeta(const browse::Entry& e) const {
   switch (sort_mode_) {
   case SortMode::Date:
@@ -214,8 +209,8 @@ void App::SetViewMode(ViewMode mode) {
   if (!level || !current_source_)
     return;
   level->view = (int)mode;
-  // Remembered for a folder, not for results of a search (nor a folder
-  // that failed to list, whose id may be anything).
+  // Remembered per folder, not for search results (nor a folder that failed to
+  // list, whose id may be anything).
   if (level->query.empty() && level->error.empty()) {
     library_.SetView(current_source_->Key(), level->id, mode == ViewMode::Grid);
     SaveLibrary();
@@ -233,8 +228,8 @@ App::ViewMode App::LevelView(size_t index) {
         library_.GetView(current_source_->Key(), level.id, grid))
       return (ViewMode)(level.view = (int)(grid ? ViewMode::Grid : ViewMode::List));
     const ViewMode inherited = index == 0 ? view_root_ : LevelView(index - 1);
-    // Not set for this folder: as the one it is in, but a folder of
-    // pictures is thumbnails. (Worked out once it is listed.)
+    // Not set for this folder: as its parent, but a folder of pictures gets
+    // thumbnails (decided once listed).
     if (level.entries.empty())
       return inherited;
     size_t pictures = 0;
@@ -261,10 +256,9 @@ App::ViewMode App::SourcesListView() const {
   return default_view_;
 }
 
-// Brings the rows the document has (window_rows_) in line with entry_rows_
-// and the selection. Cheap when nothing moved: the window follows the
-// selection only when it comes near the window's edge, and then jumps so
-// that the selection is in its middle.
+// Brings the document's rows (window_rows_) in line with entry_rows_ and the
+// selection. Cheap when nothing moved: the window follows only when the
+// selection nears its edge, then jumps to center it.
 void App::SyncEntryWindow() {
   const int n = (int)entry_rows_.size();
   const bool grid = view_mode_ == ViewMode::Grid;
@@ -291,8 +285,8 @@ void App::SyncEntryWindow() {
     window_rows_.assign(entry_rows_.begin() + first, entry_rows_.begin() + last);
     model_.DirtyVariable("entries");
 
-    // What the rows outside take up. Grid rows are flex lines with a gap
-    // between them, a spacer's line among them.
+    // The space taken by rows outside the window. Grid rows are flex lines with
+    // a gap between, a spacer's line among them.
     auto height = [&](int rows) -> std::string {
       if (rows <= 0)
         return "0px"; // never empty: the style binding is applied even while hidden
@@ -313,9 +307,9 @@ void App::UpdateVisibleArt() {
     if (!level || item_count_ != (int)level->entries.size() ||
         entry_rows_.size() < level->entries.size())
       return;
-    // What is on screen and a screenful either side, so scrolling finds
-    // the next rows ready. The art thread takes the newest request first,
-    // so the selection's neighbourhood always wins.
+    // On screen plus a screenful either side, so scrolling finds the next rows
+    // ready. The art thread takes the newest request first, so the selection's
+    // neighbourhood wins.
     int first, last;
     if (view_mode_ == ViewMode::Grid) {
       const int row = sel_entry_ / kGridColumns;
@@ -328,9 +322,9 @@ void App::UpdateVisibleArt() {
     first = std::max(0, first);
     last = std::min((int)level->entries.size(), last);
     bool changed = false;
-    // Rows well away from the selection give their artwork back, so a long
-    // scroll through a big library does not keep every cover it passed as
-    // a texture. Coming back finds them in the cache on disk.
+    // Rows far from the selection release their artwork, so a long scroll
+    // doesn't keep every cover as a texture. Coming back finds them in the disk
+    // cache.
     const int keep = view_mode_ == ViewMode::Grid ? 4 * kGridColumns : 16;
     for (int i = 0; i < (int)entry_rows_.size(); i++) {
       if ((i < first - keep || i >= last + keep) && entry_rows_[i].art != "none") {
@@ -338,7 +332,7 @@ void App::UpdateVisibleArt() {
         changed = true;
       }
     }
-    // Outwards from the selection, so it is asked for last (= fetched first).
+    // Outwards from the selection, so it is requested last (= fetched first).
     for (int i = last - 1; i >= first; i--) {
       EntryRow& row = entry_rows_[i];
       if (row.art != "none")

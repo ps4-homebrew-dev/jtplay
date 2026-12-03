@@ -453,15 +453,12 @@ Rml::Input::KeyIdentifier RmlSDL::ConvertKey(int sdlkey)
 	case SDLK_AUDIONEXT:    return Rml::Input::KI_MEDIA_NEXT_TRACK;
 	case SDLK_AUDIOPREV:    return Rml::Input::KI_MEDIA_PREV_TRACK;
 	case SDLK_AC_BACK:      return Rml::Input::KI_BACK;
-	// jtplay: the options button (gamepad::kKeyOptions) as a remote's
-	// options key (the PS4's SDL sends HDMI-CEC options / menu as Menu,
-	// context menu as Application) or a keyboard's menu key. Its disc menu
-	// key, F10, is options too (see below).
+	// jtplay: options (gamepad::kKeyOptions) from a remote's options key (the
+	// PS4's SDL sends HDMI-CEC options/menu as Menu, context menu as Application)
+	// or a keyboard's menu key.
 	case SDLK_MENU:         return gamepad::kKeyOptions;
 	case SDLK_APPLICATION:  return gamepad::kKeyOptions;
-	// jtplay: a remote's rewind and fast forward, which RmlUi has no keys
-	// for. (Its pause key is SDLK_PAUSE, above; its audio key arrives as
-	// F2, and its menu / display key as F4, which is options, above.)
+	// jtplay: a remote's rewind and fast forward, which RmlUi has no keys for.
 	case SDLK_AUDIOREWIND:      return gamepad::kKeyRewind;
 	case SDLK_AUDIOFASTFORWARD: return gamepad::kKeyFastForward;
 #endif

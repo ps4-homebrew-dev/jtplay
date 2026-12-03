@@ -22,9 +22,8 @@ namespace {
 
 using namespace js;
 
-// A date field as seconds since the epoch, 0 when absent or invalid.
-// Accepts whatever 'new Date(x)' does: milliseconds since the epoch, an
-// ISO 8601 string or a Date object.
+// A date field as seconds since the epoch, 0 when absent or invalid. Accepts
+// what 'new Date(x)' does: epoch milliseconds, ISO 8601, a Date.
 int64_t FieldDate(JSContext* ctx, JSValue obj, const char* key) {
   Ref v(ctx, JS_GetPropertyStr(ctx, obj, key));
   if (JS_IsException(v.get())) {
@@ -47,9 +46,8 @@ int64_t FieldDate(JSContext* ctx, JSValue obj, const char* key) {
   return (int64_t)(ms / 1000.0);
 }
 
-// Converts one entry object into 'out'. Only 'name' is required; 'id'
-// defaults to the uri, then to the name, so a plugin listing plain streams
-// need not invent one.
+// Converts one entry object. Only 'name' is required; 'id' defaults to the uri,
+// then the name, so plugins listing plain streams needn't invent one.
 bool ToEntry(JSContext* ctx, JSValue v, Entry& out, std::string& error) {
   if (!JS_IsObject(v)) {
     error = "not an object";
@@ -72,8 +70,7 @@ bool ToEntry(JSContext* ctx, JSValue v, Entry& out, std::string& error) {
   return true;
 }
 
-// The mirror of ToEntry(): hands an entry back to the script, so
-// resolve() can look at more than the bare id.
+// The reverse of ToEntry(), so resolve() sees more than the bare id.
 JSValue EntryToJs(JSContext* ctx, const Entry& e) {
   JSValue obj = JS_NewObject(ctx);
   if (JS_IsException(obj))
@@ -98,10 +95,9 @@ JSValue EntryToJs(JSContext* ctx, const Entry& e) {
   return obj;
 }
 
-// Converts the array of entry objects returned by browse() or search()
-// ('function' names the caller in messages). An entry that cannot be used
-// is left out and remarked on in the log: one bad row out of a backend's
-// five hundred is no reason to show none of them.
+// Converts the entry array from browse() or search() ('function' names the
+// caller in messages). Unusable entries are logged and skipped: one bad row of
+// five hundred is no reason to show none.
 bool ToListing(const JsPlugin& plugin, JSValue v, Listing& out, std::string& error,
                const char* function) {
   JSContext* ctx = plugin.ctx;
@@ -136,10 +132,9 @@ bool ToListing(const JsPlugin& plugin, JSValue v, Listing& out, std::string& err
   return true;
 }
 
-// What browse() or search() returned: the array of entries (everything
-// there is), or one page of them as { entries: [...], next: cursor }, the
-// cursor being a string or a number that is handed back for the page
-// after. No 'next' (or an empty one) is the last page.
+// What browse() or search() returned: an array of all entries, or a page
+// { entries: [...], next: cursor }, the cursor (string or number) handed back
+// for the next page. No or empty 'next' means the last page.
 bool ToPage(const JsPlugin& plugin, JSValue v, Listing& out, std::string& next,
             std::string& error, const char* function) {
   JSContext* ctx = plugin.ctx;
@@ -162,11 +157,8 @@ bool ToPage(const JsPlugin& plugin, JSValue v, Listing& out, std::string& next,
   return true;
 }
 
-// What resolve() returned, as something to play: the uri itself, or an
-// object { uri, headers: { name: value }, subtitles: [{ uri, lang, name }] }
-// (an entry object, as browse() returns them, is such an object too).
-// { name: value } into a header list; a header is one line, and anything
-// else is not passed on.
+// { name: value } into a header list; a header is one line, anything else is
+// dropped.
 void ReadHeaders(JSContext* ctx, JSValue obj,
                  std::vector<std::pair<std::string, std::string>>& out) {
   if (!JS_IsObject(obj))
@@ -182,6 +174,9 @@ void ReadHeaders(JSContext* ctx, JSValue obj,
     ClearException(ctx);
 }
 
+// What resolve() returned, as something to play: the uri itself, or an
+// object { uri, headers: { name: value }, subtitles: [{ uri, lang, name }] }
+// (an entry object from browse() is such an object too).
 bool ToPlayable(JSContext* ctx, JSValue v, Playable& out, std::string& error) {
   if (JS_IsString(v)) {
     out.uri = ToStdString(ctx, v);
@@ -262,13 +257,13 @@ JsSource::JsSource(JsPluginPtr plugin, JSValue source, std::string name, std::st
     can_search_(can_search) {}
 
 JsSource::~JsSource() {
-  // Not freed here: that would mean waiting for the plugin's lock, which a
-  // slow browse elsewhere may hold, and this may be the main thread.
+  // Not freed here: that would wait for the plugin's lock, which a slow browse
+  // may hold, possibly on the main thread.
   plugin_->Release(source_);
 }
 
-// By the plugin's file name and the source's id: neither is shown, so
-// neither changes when a plugin renames or translates what it is called.
+// By the plugin's file name and the source's id: neither is shown, so neither
+// changes when a plugin renames or translates itself.
 std::string PluginIdOfKey(const std::string& key) {
   // A plugin id is a file name: it has no '/'.
   if (key.compare(0, 3, "js:") != 0)
@@ -281,8 +276,8 @@ std::string JsSource::Key() const {
   return "js:" + plugin_->Id() + "/" + id_;
 }
 
-// Keys were once made of the names on display; what was kept under those
-// is moved over when the source is found (see App::StartDiscovery).
+// Keys were once display names; what was kept under those is moved over when
+// found (see App::StartDiscovery).
 std::vector<std::string> JsSource::FormerKeys() const {
   const std::string old = "js:" + plugin_->ProviderName() + "/" + name_;
   if (old == Key())
@@ -290,8 +285,8 @@ std::vector<std::string> JsSource::FormerKeys() const {
   return {old};
 }
 
-// The first page only, to callers that want no more (a folder's preview,
-// a favorite folder's listing on Home).
+// The first page only, for callers that want no more (a folder preview, a
+// favorite folder on Home).
 bool JsSource::Browse(const std::string& id, Listing& out, std::string& error) {
   std::string next;
   return BrowsePage(id, std::string(), out, next, error);
@@ -420,11 +415,11 @@ bool DiscoverJsSources(const JsPluginPtr& plugin, std::vector<SourcePtr>& out,
     const std::string icon = FieldString(ctx, item.get(), "icon", "\U0001F9E9");
     const std::string image = FieldString(ctx, item.get(), "image", "");
     const std::string root = FieldString(ctx, item.get(), "root", "/");
-    // What favorites and resume points are kept under: the source's own
-    // "id" when it has one, else its name (see JsSource::Key).
+    // What favorites and resume points are kept under: the source's "id", else
+    // its name (see JsSource::Key).
     const std::string id = FieldString(ctx, item.get(), "id", name);
-    // Looked up here, with the plugin's mutex held, so that asking
-    // whether it can search later (on the main thread) never enters it.
+    // Looked up now, with the plugin's mutex held, so CanSearch() on the main
+    // thread never enters the runtime.
     const bool can_search = HasFunction(ctx, item.get(), "search");
 
     // imageHeaders: { "<URL prefix>": { name: value } }, sent when the app
@@ -499,7 +494,7 @@ void JsProvider::ReadSettingsFile(const std::string& path) {
     std::string key = line.substr(begin, eq - begin);
     while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
       key.pop_back();
-    // As the app's own settings.ini has them, too.
+    // As the app's settings.ini names them.
     if (key.compare(0, 7, "plugin.") == 0)
       key.erase(0, 7);
     const size_t value_at = line.find_first_not_of(" \t", eq + 1);
@@ -516,13 +511,12 @@ void JsProvider::ReadSettingsFile(const std::string& path) {
                path.c_str());
 }
 
-// Brings loaded_ up to date with the *.js files of the plugin directories.
 void JsProvider::Reload() {
   for (const std::string& dir : dirs_)
     ReadSettingsFile(dir + "/settings.ini");
 
-  // File name -> path; a later directory wins. A missing or unreadable
-  // directory is not an error; it just adds nothing.
+  // File name -> path; a later directory wins. A missing directory just adds
+  // nothing.
   std::map<std::string, std::string> scripts;
   for (const std::string& dir : dirs_) {
     DIR* d = ::opendir(dir.c_str());
@@ -554,8 +548,8 @@ void JsProvider::Reload() {
         break;
       }
     }
-    // Evaluating a script takes a moment; not under the lock, which the
-    // main thread takes to look at the plugins.
+    // Evaluating a script takes a moment: not under the lock the main thread
+    // takes to look at the plugins.
     if (!l.plugin)
       l.plugin = std::make_shared<JsPlugin>(l.path, env_);
     now.push_back(std::move(l));

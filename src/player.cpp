@@ -29,38 +29,30 @@
 
 namespace {
 
-// A stalled server is mpv's to notice (network-timeout: no data for that
-// long); a slow but live one may take as long as it takes, and the user can
-// back out with AbortOpen(). This only bounds an mpv that never answers.
+// Only bounds an mpv that never answers: a stalled server is mpv's to notice
+// (network-timeout), and the user can back out with AbortOpen().
 constexpr auto kOpenTimeout = std::chrono::minutes(5);
 
-// A reported duration that moves by more than this once playback has started
-// is an estimate, not the length of the file (see Player::DurationReliable).
+// A duration that moves by more than this after playback started is an estimate
+// (see Player::DurationReliable).
 constexpr int64_t kDurationDriftUs = 2 * 1000000;
 
-// How far ahead of playback mpv reads a live stream, in seconds. An audio
-// track picked on a live stream (another language: an HLS rendition with a
-// playlist of its own) joins where FFmpeg's HLS demuxer is reading, not
-// where playback is: mpv cannot seek a live demuxer back to fetch it from
-// the play position, as it does for files and on-demand streams. Whatever
-// is read ahead is how far in the future the new track starts. With mpv's
-// default that is the whole live window, ten seconds and more, and the
-// sound either stays silent that long or runs that far ahead of the
-// picture. At one second the new language is heard at once and the two
-// are back in step within about a second. The price is less buffer
-// against a network hiccup; raise this if live channels start to stall.
+// How far ahead mpv reads a live stream, in seconds. An audio track picked on a
+// live stream (an HLS rendition) joins where the demuxer is reading, not where
+// playback is, as mpv cannot seek a live demuxer back. With mpv's default read-
+// ahead the new language starts ten seconds or more out of step; at one second
+// it is back in step at once, at the price of less buffer against network
+// hiccups.
 constexpr const char* kLiveReadaheadSecs = "1";
 
 // FFmpeg's http options for plain files: DLNA servers recycle sockets
-// aggressively, and a dropped transfer should pick up where it was.
+// aggressively, and a dropped transfer should resume.
 constexpr const char* kReconnectOptions =
   "reconnect=1,reconnect_streamed=1,reconnect_delay_max=5";
 
-// True for an HLS or DASH playlist (".m3u8", ".mpd", in the path or the
-// query). Its segments are fetched with the options of the playlist, and
-// FFmpeg's reconnect on a segment a CDN keeps cutting short is a busy loop
-// ("Will reconnect at N in 0 second(s)", thousands a second) that never
-// gives up; without it the segment is skipped and playback goes on.
+// True for an HLS or DASH playlist. FFmpeg's reconnect on a segment a CDN keeps
+// cutting short is an endless busy loop; without it the segment is skipped and
+// playback goes on.
 bool IsAdaptivePlaylist(const std::string& url) {
   std::string lower = url;
   std::transform(lower.begin(), lower.end(), lower.begin(),
@@ -69,16 +61,15 @@ bool IsAdaptivePlaylist(const std::string& url) {
          lower.find(".mpd") != std::string::npos;
 }
 
-// True for a list of clips, an mpv EDL whose parts are HLS playlists carried
-// inline as data: URIs (see plugins/plutotv.js): one title in several clips
-// that play as a single timeline. It has no file name to probe, so it is
-// only ever told apart by its scheme.
+// True for a list of clips: an mpv EDL of HLS playlists inlined as data: URIs
+// (see plugins/plutotv.js), played as one timeline. Only its scheme tells it
+// apart.
 bool IsClipList(const std::string& url) {
   return url.compare(0, 6, "edl://") == 0;
 }
 
-// 'ref' (a URI from inside a playlist) made absolute against 'base' (the
-// playlist's own URL, after redirects).
+// 'ref' from inside a playlist, made absolute against 'base' (the playlist's
+// URL after redirects).
 std::string ResolveUrl(const std::string& base, const std::string& ref) {
   if (ref.find("://") != std::string::npos)
     return ref;
@@ -96,8 +87,8 @@ std::string ResolveUrl(const std::string& base, const std::string& ref) {
             ? path.substr(0, dir_end + 1) : path + "/") + ref;
 }
 
-// Whether 'language' ("sv", "swe", "sv-SE") is one of the comma separated
-// codes of 'list' ("swe,sv,sve"), as mpv's slang has them.
+// Whether 'language' ("sv", "swe", "sv-SE") is in the comma separated list
+// 'list' ("swe,sv,sve"), as in mpv's slang.
 bool LanguageListed(const std::string& list, const std::string& language) {
   std::string code = language.substr(0, language.find_first_of("-_"));
   std::transform(code.begin(), code.end(), code.begin(),
@@ -121,19 +112,15 @@ bool LanguageListed(const std::string& list, const std::string& language) {
   return false;
 }
 
-// Whether the HLS or DASH stream at 'url' is live (a playlist that keeps
-// growing) rather than on demand. Looks at the manifest itself: an HLS
-// media playlist is on demand once it has #EXT-X-ENDLIST (a master playlist
-// says nothing, so its first variant is asked), a DASH manifest is live when
-// its type is "dynamic". Anything that cannot be fetched or read counts as
-// on demand: the live settings (a second of read-ahead) make an on-demand
-// stream stutter, while the normal ones on a live stream only read up to
-// its live edge, which is all there is.
+// Whether the HLS or DASH stream at 'url' is live rather than on demand, from
+// the manifest: an HLS media playlist with #EXT-X-ENDLIST is on demand (for a
+// master playlist, its first variant is asked); a DASH manifest of type
+// "dynamic" is live. Anything unreadable counts as on demand: live settings
+// make an on-demand stream stutter, the reverse costs nothing.
 bool IsLiveStream(const std::string& url,
                   const std::vector<std::pair<std::string, std::string>>& headers) {
-  // One client per thread (Open() runs on the playback lane only), kept:
-  // its connections are, so the next episode from the same CDN skips the
-  // connect and the TLS handshake a fresh client spends on every open.
+  // One client per thread (Open() runs on the playback lane only), kept so the
+  // next open from the same CDN reuses its connection.
   static thread_local net::HttpClient http;
   net::HttpClient::Request req;
   req.headers = headers; // what lets the player in lets this in
@@ -145,8 +132,8 @@ bool IsLiveStream(const std::string& url,
   std::string error;
 
   req.url = url;
-  // A UTF-8 byte order mark before the first tag is allowed (RFC 8216
-  // says no, servers say otherwise).
+  // A UTF-8 byte order mark before the first tag is allowed (RFC 8216 says no,
+  // servers say otherwise).
   auto strip_bom = [](std::string& text) {
     if (text.compare(0, 3, "\xEF\xBB\xBF") == 0)
       text.erase(0, 3);
@@ -160,8 +147,8 @@ bool IsLiveStream(const std::string& url,
   if (res.body.compare(0, 7, "#EXTM3U") != 0)
     return false;
 
-  // A master playlist: the variants are all live or all on demand, so the
-  // first one speaks for them.
+  // A master playlist's variants are all live or all on demand: the first
+  // speaks for them.
   const size_t inf = res.body.find("#EXT-X-STREAM-INF");
   if (inf != std::string::npos) {
     size_t at = res.body.find('\n', inf);
@@ -190,15 +177,11 @@ bool IsLiveStream(const std::string& url,
          res.body.find("#EXT-X-PLAYLIST-TYPE:VOD") == std::string::npos;
 }
 
-// The spectrum shown for audio-only files, fed from track 'aid'. It is a
-// lavfi graph: the audio goes to the output untouched ([ao]), a copy is
-// drawn as a tiny white-on-black bar spectrum ([vo]). That picture is not
-// for looking at: the visualizer has mpv render it into an offscreen
-// framebuffer, reads the bar heights back and draws its own scene from
-// them. mpv presents the frames against its audio clock, so the data
-// arrives in step with what is audible, with no PCM tap needed.
-// No alpha channel: mpv would draw its transparency checkerboard behind
-// the bars, and every column would read as full.
+// The spectrum shown for audio-only files, fed from track 'aid': the audio goes
+// to the output untouched ([ao]), a copy is drawn as a small bar spectrum
+// ([vo]). The visualizer has mpv render that offscreen, reads the bar heights
+// back and draws its own scene from them, in step with what is heard. No alpha:
+// mpv would draw a checkerboard behind the bars.
 std::string VisualizerGraph(int aid) {
   char graph[512];
   std::snprintf(graph, sizeof(graph),
@@ -241,8 +224,8 @@ std::string NodeString(const mpv_node* node) {
            ? std::string(node->u.string) : std::string();
 }
 
-// What a track's codec is called on a box or a menu rather than inside
-// FFmpeg: "H.264", "Dolby Digital". Unknown ones as they are, upper-cased.
+// A codec's name as shown on a box: "H.264", "Dolby Digital". Unknown ones as
+// they are, upper-cased.
 std::string CodecName(const std::string& codec) {
   static const struct { const char* ffmpeg; const char* name; } kNames[] = {
     {"h264", "H.264"}, {"hevc", "HEVC"}, {"av1", "AV1"}, {"vp9", "VP9"}, {"vp8", "VP8"},
@@ -275,7 +258,7 @@ std::string ResolutionName(int64_t width, int64_t height) {
   return "SD";
 }
 
-// A frame rate as it is usually written: "60fps", "23.976fps", "29.97fps".
+// "60fps", "23.976fps", "29.97fps".
 std::string FrameRateName(double fps) {
   if (!(fps > 0) || fps > 1000)
     return {};
@@ -283,7 +266,6 @@ std::string FrameRateName(double fps) {
   if (std::fabs(fps - std::round(fps)) < 0.01) {
     std::snprintf(text, sizeof(text), "%dfps", (int)std::lround(fps));
   } else {
-    // up to three decimals, without the trailing zeros
     std::snprintf(text, sizeof(text), "%.3f", fps);
     std::string s = text;
     s.erase(s.find_last_not_of('0') + 1);
@@ -292,7 +274,7 @@ std::string FrameRateName(double fps) {
   return text;
 }
 
-// A sample rate as it is usually written: "48 kHz", "44.1 kHz".
+// "48 kHz", "44.1 kHz".
 std::string SampleRateName(int64_t hz) {
   if (hz <= 0)
     return {};
@@ -301,7 +283,7 @@ std::string SampleRateName(int64_t hz) {
   return text;
 }
 
-// A bitrate as it is usually written: "192 kbps", "1.5 Mbps".
+// "192 kbps", "1.5 Mbps".
 std::string BitrateName(int64_t bps) {
   if (bps <= 0)
     return {};
@@ -313,7 +295,7 @@ std::string BitrateName(int64_t bps) {
   return text;
 }
 
-// mpv's channel layout as a menu says it: "Mono", "Stereo", "5.1".
+// mpv's channel layout as shown: "Mono", "Stereo", "5.1".
 std::string ChannelsName(const std::string& layout) {
   if (layout.empty())
     return {};
@@ -379,15 +361,13 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
     return false;
   }
 
-  // The window is the app's; mpv draws through the render API and takes no
-  // input. Everything else is tuned for playing from a network server.
-  // 'quiet' options are left out silently by an mpv that doesn't know them
-  // (the built-in Lua scripts differ between versions; none is wanted).
+  // mpv draws through the render API and takes no input; the rest is tuned for
+  // playing from a network server. 'quiet' options are skipped silently by an
+  // mpv that doesn't know them.
   struct Option { const char* name; const char* value; bool quiet; };
   static const Option options[] = {
-    // Bilinear scaling, no dithering, no LUT-based scalers: what the PS4's
-    // GPU affords at 1080p next to the UI. (The LUT scalers also came up
-    // black on the first file with some drivers.)
+    // Bilinear scaling, no dithering, no LUT scalers: what the PS4's GPU
+    // affords at 1080p next to the UI.
     {"profile", "fast", false},
     {"vo", "libmpv", false},
     {"idle", "yes", false},
@@ -410,34 +390,32 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
     {"osd-level", "0", false},
     {"hwdec", "no", false},
 #if defined(__ORBIS__)
-    // H.264 and HEVC in the console's hardware decoder (libSceVideodec2:
-    // FFmpeg's h264_videodec2 / hevc_videodec2). To mpv these are ordinary
-    // decoders, so they write each picture straight into the renderer's
-    // GPU-mapped buffers (direct rendering, below): one copy, where mpv's
-    // hwdec=videodec2-copy makes two. A stream they cannot open goes to
-    // FFmpeg's own decoder (the rest of the list); one the hardware refuses
-    // later is handed over to it by the decoder itself.
+    // H.264 and HEVC on the console's hardware decoder (FFmpeg's
+    // h264_videodec2, hevc_videodec2). To mpv these are ordinary decoders that
+    // write each picture straight into the renderer's buffers (direct
+    // rendering, below). A stream they cannot open goes to the rest of the
+    // list; one the hardware refuses later is handed over by the decoder.
     {"vd", "h264_videodec2,hevc_videodec2", false},
-    // mpv takes Mesa's GL (zink) for a slow direct rendering path and
-    // would turn it off; on the console's unified memory it is not.
+    // mpv thinks direct rendering is slow on Mesa's GL (zink) and turns it off;
+    // on the console's unified memory it is not.
     {"vd-lavc-dr", "yes", false},
 #endif
-    // A snapshot from the decoded picture rather than from the renderer:
-    // the renderer's would have to run on the main thread (see Blocking()).
+    // From the decoded picture: the renderer's would have to run on the main
+    // thread (see Blocking()).
     {"screenshot-sw", "yes", false},
     // Cover art is shown by the UI, from the server's metadata.
     {"audio-display", "no", false},
-    // A subtitle language picked by hand means subtitles on, even where the
+    // A subtitle language picked by hand means subtitles on, even when the
     // sound is in that language too.
     {"subs-with-matching-audio", "yes", true},
     {"network-timeout", "30", false},
-    // HLS and DASH: the highest-bitrate variant, for the whole stream (there
-    // is no switching between video tracks; see player.h).
+    // HLS and DASH: the highest-bitrate variant for the whole stream (see
+    // player.h).
     {"hls-bitrate", "max", false},
     // Set again for every file by Open(); see kReconnectOptions.
     {"stream-lavf-o", kReconnectOptions, false},
 #if defined(__ORBIS__)
-    // The demuxer cache comes out of the same pool as the GPU's memory.
+    // The demuxer cache shares the pool with the GPU's memory.
     {"demuxer-max-bytes", "64MiB", false},
     {"demuxer-max-back-bytes", "16MiB", false},
 #endif
@@ -451,8 +429,8 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
   if (const char* ca = std::getenv("SSL_CERT_FILE"))
     mpv_set_option_string(mpv_, "tls-ca-file", ca);
 
-  // Subtitles in the UI's typeface, from the app's own font directory, so
-  // text subtitles render the same with and without a system font setup.
+  // Subtitles in the UI's typeface, from the app's font directory, so they look
+  // the same without a system font setup.
   if (!fonts_dir.empty()) {
     mpv_set_option_string(mpv_, "sub-fonts-dir", fonts_dir.c_str());
     mpv_set_option_string(mpv_, "osd-fonts-dir", fonts_dir.c_str());
@@ -462,11 +440,9 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
 
 #if defined(__ORBIS__)
   // Frames paced to the display's refresh (ReportSwap() tells mpv when the
-  // screen flips), the audio sped up or slowed down by a fraction of a
-  // percent to keep up, rather than A/V sync's clock: with the UI taking a
-  // frame once a refresh, 60 fps video on a 60 Hz screen has no slack, and
-  // as the two clocks drift frames come too late and are dropped, in runs.
-  // Video too far from the refresh rate (25 fps on 60 Hz) keeps A/V sync.
+  // screen flips), with the audio resampled slightly to keep up. With A/V sync
+  // instead, 60 fps video on a 60 Hz screen drops frames in runs as the clocks
+  // drift. Video far from the refresh rate (25 fps on 60 Hz) keeps A/V sync.
   SDL_DisplayMode mode = {};
   const int refresh =
     SDL_GetCurrentDisplayMode(0, &mode) == 0 && mode.refresh_rate > 0 ? mode.refresh_rate : 60;
@@ -474,7 +450,8 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
   mpv_set_option_string(mpv_, "display-fps-override", std::to_string(refresh).c_str());
 #endif
 
-  // Extra mpv options for testing and tuning, as "name=value" words:
+  // Extra mpv options for testing, as "name=value" words:
+  //
   //   JTPLAY_MPV="hwdec=auto-safe ao=pulse" ./jtplay
   if (const char* extra = std::getenv("JTPLAY_MPV")) {
     std::string words = extra;
@@ -506,8 +483,8 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
     return false;
   }
 
-  // The read-ahead files and on-demand streams get, JTPLAY_MPV included;
-  // Open() shortens it for live streams and puts this back for the rest.
+  // The read-ahead for files and on-demand streams, JTPLAY_MPV included; Open()
+  // shortens it for live streams.
   for (auto [name, into] : {std::pair{"cache-secs", &cache_secs_},
                             std::pair{"demuxer-readahead-secs", &readahead_secs_},
                             std::pair{"user-agent", &default_user_agent_}}) {
@@ -519,11 +496,10 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
 
   mpv_opengl_init_params gl_init = {};
   gl_init.get_proc_address = GetProcAddress;
-  // Advanced control: the decoders get their picture buffers from the
-  // renderer (direct rendering), which mpv asks this thread for. The price:
-  // this thread may never wait for the mpv core, or for a thread that is
-  // waiting for it, as the core may be waiting for this thread; see
-  // Blocking() and ServeRenderer().
+  // Advanced control: the decoders get their picture buffers from the renderer
+  // (direct rendering), which mpv asks this thread for. So this thread may
+  // never wait for the mpv core, which may be waiting for it; see Blocking()
+  // and ServeRenderer().
   int advanced_control = 1;
   mpv_render_param params[] = {
     {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)},
@@ -541,7 +517,7 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
     return false;
   }
 
-  // mpv's messages go to stderr; JTPLAY_MPV_LOG=v (or debug) says more.
+  // mpv's messages go to stderr; JTPLAY_MPV_LOG=v (or debug) for more.
   const char* log_level = std::getenv("JTPLAY_MPV_LOG");
   mpv_request_log_messages(mpv_, log_level && *log_level ? log_level : "warn");
   mpv_observe_property(mpv_, kPropTimePos, "time-pos", MPV_FORMAT_DOUBLE);
@@ -627,9 +603,8 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
 
   Stop();
 
-  // The request headers the stream wants, for this file only. mpv has
-  // options of their own for two of them (and would send those twice
-  // otherwise); the rest go as a list.
+  // The stream's request headers, for this file only. mpv has options of its
+  // own for two of them (and would send those twice); the rest go as a list.
   {
     std::string user_agent = default_user_agent_;
     std::string referrer;
@@ -658,52 +633,45 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
     mpv_set_property(mpv_, "http-header-fields", MPV_FORMAT_NODE, &node);
   }
 
-  // Whatever the last file left set is undone before the next one starts.
+  // Undo what the last file left set.
   mpv_set_property_string(mpv_, "pause", "no");
   mpv_set_property_string(mpv_, "speed", "1");
   speed_ = 1.0;
   mpv_set_property_string(mpv_, "sub-delay", "0");
-  // "start" applies to every file loaded after it is set, so it is set
-  // (or reset) for each one.
+  // "start" applies to every later file, so it is set for each one.
   const std::string start = start_seconds > 0 ? std::to_string(start_seconds) : "none";
   mpv_set_property_string(mpv_, "start", start.c_str());
-  // Also per file: reconnecting suits plain files, not HLS/DASH segments.
+  // Per file too: reconnecting suits plain files, not HLS/DASH segments.
   const bool clips = IsClipList(url);
   const bool adaptive = clips || IsAdaptivePlaylist(url);
   mpv_set_property_string(mpv_, "stream-lavf-o",
                           adaptive ? "" : kReconnectOptions);
   const bool live = adaptive && !clips && IsLiveStream(url, media.headers);
-  // A live stream reads only a little ahead, so an audio switch is quick;
-  // see kLiveReadaheadSecs.
+  // A live stream reads only a little ahead, so an audio switch is quick; see
+  // kLiveReadaheadSecs.
   //
-  // mpv's timestamp linearizing (demuxer-lavf-linearize-timestamps) is
-  // left off on purpose. On a live stream with ads spliced in (Pluto TV)
-  // the timestamps start again at every ad break; without it, the shown
-  // position jumps back there and the picture holds for half a second.
-  // With it, mpv corrects only the tracks it is reading at the time: an
-  // audio track picked after the first ad break is never heard, and on an
-  // on-demand stream an audio switch left the picture minutes behind.
+  // demuxer-lavf-linearize-timestamps stays off on purpose. It would hide the
+  // position jumping back at every ad break of a live stream (Pluto TV), but it
+  // corrects only the tracks being read at the time: an audio track picked
+  // later is never heard, and on demand an audio switch left the picture
+  // minutes behind.
   for (auto [name, normal] : {std::pair{"cache-secs", &cache_secs_},
                               std::pair{"demuxer-readahead-secs", &readahead_secs_}}) {
     const char* value = live ? kLiveReadaheadSecs : normal->c_str();
     if (*value)
       mpv_set_property_string(mpv_, name, value);
   }
-  // The playlists of a clip list are data: URIs, which say nothing about
-  // being HLS, so the demuxer is told.
+  // A clip list's playlists are data: URIs, so the demuxer is told they are
+  // HLS.
   mpv_set_property_string(mpv_, "demuxer-lavf-format", clips ? "hls" : "");
-  // mpv opens the parts of an EDL with the origin of the EDL itself, and
-  // some builds count a list handed over as a playlist and so refuse the
-  // ffmpeg:// names in it ("Refusing to load potentially unsafe URL from a
-  // playlist"). The list is made by a plugin, not read from a server, so it
-  // is trusted; other files keep the default.
+  // Some mpv builds refuse the ffmpeg:// parts of an EDL as "potentially
+  // unsafe". A clip list comes from a plugin, not a server, so it is trusted;
+  // other files keep the default.
   mpv_set_property_string(mpv_, "load-unsafe-playlists", clips ? "yes" : "no");
-  // A seek keeps the subtitles mpv has already read, and it drops what it
-  // reads again only by file position and time. The WebVTT segments of an
-  // HLS or DASH stream are read again after a seek, and those don't match
-  // reliably, so every line showed twice (TV4 Play). Here what was read is
-  // let go on a seek and read once more. Plain files keep mpv's default:
-  // its documentation warns the option can upset their subtitles.
+  // mpv keeps the subtitles it has read across a seek and drops repeats only by
+  // file position and time. The WebVTT segments of HLS and DASH are read again
+  // after a seek and showed every line twice (TV4 Play), so they are dropped on
+  // seek. Plain files keep the default, which mpv recommends.
   mpv_set_property_string(mpv_, "sub-clear-on-seek", adaptive ? "yes" : "no");
 
   int64_t starts_before;
@@ -718,8 +686,8 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
     last_log_error_.clear();
   }
 
-  // loadfile answers with the playlist entry it made, whose start, load and
-  // end the event thread then reports.
+  // loadfile answers with the playlist entry it made; the event thread reports
+  // its start, load and end.
   const char* cmd[] = {"loadfile", url.c_str(), "replace", nullptr};
   mpv_node result = {};
   int rc = mpv_command_ret(mpv_, cmd, &result);
@@ -740,9 +708,8 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
     // command is the one.
     if (id < 0 && started_count_ > starts_before)
       id = started_id_;
-    // What was opened turned out to be a playlist (a station's .pls or
-    // .m3u): its first entry is the one to wait for instead -- and that
-    // may be a playlist again, redirected before this got to look.
+    // What was opened was a playlist (a station's .pls or .m3u): wait for its
+    // first entry instead, which may be a playlist again.
     for (int hops = 0; id >= 0 && hops < 16; hops++) {
       const auto next = redirects_.find(id);
       if (next == redirects_.end())
@@ -751,9 +718,8 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
     }
     return id >= 0 && (loaded_id_ == id || ended_id_ == id);
   };
-  // In steps, so that the cancel token of whoever opens (see net::Cancel)
-  // ends the wait too: an AbortOpen() that came before this open had begun
-  // found nothing to abort.
+  // In steps, so that the opener's cancel token (see net::Cancel) ends the wait
+  // too: an AbortOpen() from before this open began found nothing to abort.
   bool settled = false;
   while (!(settled = done())) {
     if (net::Cancelled()) {
@@ -766,8 +732,8 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
     cv_.wait_for(lock, std::chrono::milliseconds(100));
   }
 
-  // A file that loaded and is over already (a very short clip) counts as
-  // opened; AtEnd() then moves on.
+  // A file that loaded and already ended (a very short clip) counts as opened;
+  // AtEnd() then moves on.
   if (!settled || quitting_ || abort_open_ || loaded_id_ != id) {
     std::string why = !settled ? "timed out" : end_error_;
     if (!last_log_error_.empty())
@@ -785,8 +751,8 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
 
   playing_id_ = id;
 
-  // The tracks are known once the file is loaded; ask for them now rather
-  // than wait for the property event, so the UI has them from the start.
+  // The tracks are known once the file is loaded: ask now rather than wait for
+  // the property event, so the UI has them from the start.
   mpv_node tracks = {};
   if (mpv_get_property(mpv_, "track-list", MPV_FORMAT_NODE, &tracks) >= 0) {
     UpdateTracks(&tracks);
@@ -801,11 +767,10 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
     mpv_free_node_contents(&chapters);
   }
 
-  // Subtitles that come beside the stream: added without waiting for them
-  // (a slow or missing file must not hold up the picture). mpv picks among
-  // the tracks inside a file when it opens it, which is before these
-  // exist, so the preferred language is applied here: the first one in it
-  // is switched on, unless the file had one of its own.
+  // External subtitles, added without waiting (a slow or missing file must not
+  // hold up the picture). They come after mpv picked among the file's own
+  // tracks, so the preferred language is applied here, unless the file had a
+  // subtitle on already.
   std::string preferred;
   {
     std::lock_guard<std::mutex> tracks_lock(tracks_mutex_);
@@ -829,9 +794,8 @@ bool Player::Open(const Media& media, std::string& error, int64_t start_seconds)
   if (!media.avoid_audio.empty())
     AvoidAudio(media.avoid_audio);
 
-  // Nothing to look at: draw the sound instead. The tracks are copied once
-  // and decided on from that copy: the event thread may replace the list
-  // between a look at its count and a look at its first entry.
+  // Nothing to look at: draw the sound instead. Decided on a copy of the track
+  // list, which the event thread may replace meanwhile.
   if (vtrack_count_ == 0) {
     const std::vector<AudioTrackInfo> audio = AudioTracks();
     if (!audio.empty())
@@ -889,8 +853,8 @@ void Player::SetVisualizer(int aid) {
 // ---------------------------------------------------------------------------
 
 namespace {
-// A URL without the user name and password it may carry
-// (smb://user:pass@host/...), for the log.
+// A URL without its user name and password (smb://user:pass@host/...), for the
+// log.
 std::string LogSafeUrl(const char* url) {
   std::string s = url ? url : "";
   const size_t scheme = s.find("://");
@@ -905,8 +869,8 @@ std::string LogSafeUrl(const char* url) {
 }
 } // namespace
 
-// The selected track of a type ("video", "audio") and the decoder playing
-// it, once per file and again when the decoder changes.
+// Logs the selected track of a type ("video", "audio") and its decoder, once
+// per file and again when the decoder changes.
 void Player::LogDecoder(const char* type, std::string& last) {
   mpv_node list;
   if (mpv_get_property(mpv_, "track-list", MPV_FORMAT_NODE, &list) < 0)
@@ -952,9 +916,8 @@ void Player::EventThread() {
 
     case MPV_EVENT_LOG_MESSAGE: {
       const auto* msg = static_cast<const mpv_event_log_message*>(event->data);
-      // A message repeated back to back is counted, not printed again: a
-      // flood of them (a network retry loop) would otherwise keep this
-      // thread busy writing to a slow console while events pile up.
+      // A message repeated back to back is counted, not printed again: a flood
+      // of them would keep this thread busy writing to a slow console.
       if (log_repeat_text_ == msg->text) {
         log_repeats_++;
       } else {
@@ -972,8 +935,8 @@ void Player::EventThread() {
         std::lock_guard<std::mutex> lock(mutex_);
         last_log_error_ = text;
       }
-      // mpv's EDL demuxer warns "EDL: source file <url> has unknown duration"
-      // and then makes the timeline as long as what it has seen so far.
+      // mpv's EDL demuxer warns "has unknown duration" and then makes the
+      // timeline as long as what it has seen so far.
       if (std::strstr(msg->text, "has unknown duration"))
         duration_unreliable_ = true;
       break;
@@ -1015,8 +978,7 @@ void Player::EventThread() {
     case MPV_EVENT_END_FILE: {
       const auto* end = static_cast<const mpv_event_end_file*>(event->data);
       std::lock_guard<std::mutex> lock(mutex_);
-      // A playlist is "over" the moment it has been read: the entries it
-      // held take its place, and are what plays.
+      // A playlist ends as soon as it is read: its entries take its place.
       if (end->reason == MPV_END_FILE_REASON_REDIRECT && end->playlist_insert_id > 0) {
         redirects_[end->playlist_entry_id] = end->playlist_insert_id;
         cv_.notify_all();
@@ -1041,9 +1003,8 @@ void Player::EventThread() {
         position_us_ = PropertyUs(prop);
         break;
       case kPropDuration: {
-        // A real duration is fixed once playback has started. One that keeps
-        // moving (a live playlist that grows, a bitrate estimate) is not
-        // something to compare the position against.
+        // A real duration is fixed once playback has started; one that keeps
+        // moving (a growing live playlist, a bitrate estimate) is not.
         const int64_t now = PropertyUs(prop);
         const int64_t before = duration_us_.load();
         if (now >= 0 && before >= 0 && position_us_.load() >= 0 &&
@@ -1105,9 +1066,8 @@ void Player::EventThread() {
   }
 }
 
-// The file's (or the station's) tags, as mpv's "metadata" map; key case
-// varies with the container. A station's ICY title is what is on air and
-// wins; otherwise a file's artist and title.
+// The file's or station's tags, from mpv's "metadata" map (key case varies with
+// the container). A station's ICY title wins; otherwise artist and title.
 void Player::UpdateMetadata(const mpv_node* map) {
   std::string icy, title, artist;
   if (map && map->format == MPV_FORMAT_NODE_MAP && map->u.list) {
@@ -1133,8 +1093,8 @@ void Player::UpdateMetadata(const mpv_node* map) {
   stream_title_ = text;
 }
 
-// See Media::avoid_audio. Called once the file is open, when mpv has made
-// its pick.
+// See Media::avoid_audio. Called once the file is open and mpv has made its
+// pick.
 void Player::AvoidAudio(const std::vector<std::string>& languages) {
   std::string preferred;
   {
@@ -1188,26 +1148,23 @@ std::string Player::StreamTitle() const {
   return stream_title_;
 }
 
-// The tracks from mpv's track-list. The label is built from the metadata
-// (language, title) plus the codec and, depending on the kind, the channel
-// layout or the frame size: "eng · ac3 5.1(side)", "Commentary · aac
-// stereo", "h264 1920x1080".
+// The tracks from mpv's track-list, labelled from their language and title, the
+// codec, and for video the size and frame rate, for audio the channels, sample
+// rate and bitrate.
 //
-// An HLS or DASH stream with its audio inside each variant (Pluto TV) has
-// as many audio tracks as variants, all the same sound at another bitrate.
-// Only the one of the variant playing is listed: picking another would
-// not change the language, only have FFmpeg fetch a second variant, whose
-// audio joins seconds away from the picture. FFmpeg marks such a track
-// with its variant's bitrate ("hls-bitrate"); a separate audio rendition
-// (another language, SVT Play) belongs to every variant and has none, so
-// those are all listed.
+// An HLS or DASH stream with audio inside each variant (Pluto TV) has an audio
+// track per variant, all the same sound. Only the playing variant's is listed:
+// picking another would only make FFmpeg fetch a second variant, out of step
+// with the picture. Such tracks carry their variant's bitrate ("hls-bitrate");
+// separate audio renditions (another language, SVT Play) have none and are all
+// listed.
 void Player::UpdateTracks(const mpv_node* list) {
   std::vector<VideoTrackInfo> video;
   std::vector<AudioTrackInfo> audio;
   std::vector<SubtitleTrackInfo> subs;
 
-  // The variant playing: that of the video track shown, or for a stream
-  // without video, of the audio track heard. Unknown (-1) for plain files.
+  // The variant playing: the shown video track's, or without video the audio
+  // track's. -1 for plain files.
   int64_t program = -1, program_bitrate = 0;
   if (list && list->format == MPV_FORMAT_NODE_ARRAY && list->u.list) {
     for (const char* kind : {"video", "audio"}) {
@@ -1277,7 +1234,7 @@ void Player::UpdateTracks(const mpv_node* list) {
         }
         append(ChannelsName(channels));
         append(SampleRateName(NodeInt(MapGet(track, "demux-samplerate"), 0)));
-        // What the container says, where it says it.
+        // Where the container says.
         append(BitrateName(NodeInt(MapGet(track, "demux-bitrate"), 0)));
       }
 
@@ -1327,21 +1284,21 @@ void Player::ReportSwap() {
 }
 
 void Player::ServeRenderer() {
-  // mpv's requests to the render thread: picture buffers for the decoder
-  // (direct rendering) and their release. Cheap when there are none.
+  // mpv's requests to the render thread: picture buffers for the decoders and
+  // their release. Cheap when there are none.
   if (render_ && std::this_thread::get_id() == render_thread_)
     mpv_render_context_update(render_);
 }
 
 void Player::Blocking(const std::function<void()>& call) {
-  // Elsewhere than on the render thread a call may simply wait.
+  // Off the render thread a call may simply wait.
   if (!render_ || std::this_thread::get_id() != render_thread_) {
     call();
     return;
   }
-  // On it, the core may be waiting for this thread (a decoder for a picture
-  // buffer) while the call waits for the core: the call goes to a thread of
-  // its own, and this one serves mpv's requests until it is done.
+  // On it, the core may be waiting for this thread (a decoder for a buffer)
+  // while the call waits for the core: the call gets a thread of its own, and
+  // this one serves mpv's requests until it is done.
   std::atomic<bool> done{false};
   std::thread caller([&] {
     call();
@@ -1355,23 +1312,20 @@ void Player::Blocking(const std::function<void()>& call) {
 }
 
 void Player::RenderVideo(int width, int height) {
-  // Audio-only: the "video" is spectrum data for the visualizer, which
-  // fetches it itself (RenderSpectrum) and draws the screen.
+  // Audio-only: the "video" is spectrum data, which the visualizer fetches
+  // itself (RenderSpectrum).
   if (HasSpectrum())
     return;
-  // Rendering starts with the open, not after it: mpv hands the first frame
-  // over before Open() returns, and gives up on a renderer that doesn't take
-  // it within 200 ms.
+  // Rendering starts with the open: mpv hands over the first frame before
+  // Open() returns, and gives up on a renderer that doesn't take it within 200
+  // ms.
   if (!render_ || !(active_ || opening_))
     return;
 
-  // mpv renders a frame only when it has one. Asking it for the frames in
-  // between (most of them while playing, and every one while paused) is work
-  // for a picture that is already on screen, and the renderer allocates a
-  // little on each call regardless: at 60 calls a second that is a steady
-  // 160 bytes per frame, 10 KB a second, which is what the memory overlay
-  // showed. The last frame is kept in a texture and copied to the screen
-  // instead.
+  // mpv renders a frame only when it has one. Rendering in between would be
+  // wasted work, and the renderer allocates a little on every call (10 KB a
+  // second at 60 calls). The last frame is kept in a texture and copied to the
+  // screen instead.
   if (!EnsureVideoTarget(width, height)) {
     RenderTo(0, width, height); // no offscreen target: draw straight out
     return;
@@ -1384,8 +1338,8 @@ void Player::RenderVideo(int width, int height) {
     video_frame_ready_ = true;
   }
 
-  // The copy: same size and orientation, so no flip is needed (mpv drew into
-  // the target with FLIP_Y, exactly as it would have into the window).
+  // Same size and orientation: mpv drew into the target with FLIP_Y, just as
+  // into the window.
   glBindFramebuffer(GL_READ_FRAMEBUFFER, video_fbo_);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
   glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT,
@@ -1452,9 +1406,7 @@ bool Player::RenderSpectrum(unsigned fbo) {
 }
 
 bool Player::RenderTo(unsigned target, int width, int height) {
-  // Rendering starts with the open, not after it: mpv hands the first frame
-  // over before Open() returns, and gives up on a renderer that doesn't
-  // take it within 200 ms.
+  // See RenderVideo.
   if (!render_ || !(active_ || opening_))
     return false;
 
@@ -1463,8 +1415,8 @@ bool Player::RenderTo(unsigned target, int width, int height) {
   fbo.w = width;
   fbo.h = height;
   int flip_y = 1;
-  // The UI renders every frame anyway; mpv is not to hold it up waiting
-  // for the next video frame's time.
+  // The UI renders every frame anyway; mpv must not hold it up waiting for the
+  // next video frame.
   int block = 0;
   mpv_render_param params[] = {
     {MPV_RENDER_PARAM_OPENGL_FBO, &fbo},
@@ -1479,8 +1431,8 @@ void Player::SeekRelative(int64_t delta_us) {
   if (!active_ || !CanSeek())
     return;
 
-  // Seeking past the end would end the file, and with it go on to the
-  // next item; stop a second short instead.
+  // Seeking past the end would end the file and go on to the next item: stop a
+  // second short instead.
   const int64_t pos = PositionUs();
   const int64_t dur = DurationUs();
   char amount[32];

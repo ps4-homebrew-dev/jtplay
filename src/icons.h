@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The UI's icons. They are glyphs of the Lucide icon font (fonts/lucide.ttf:
-// the icons below, cut from lucide-static 0.460.0, ISC licence), which is
-// loaded as a fallback face: an icon is a character like any other, drawn
-// in the colour and size of the text around it, and can sit inside a
-// string ("<shuffle> <repeat>"). One line weight and one style throughout,
-// where emoji came in as many styles as they have makers.
-//
-// Lucide puts its glyphs in the Private Use Area, which no text font has,
-// so they never clash with what the text says.
+// The UI's icons: glyphs of the Lucide icon font (fonts/lucide.ttf, cut from
+// lucide-static 0.460.0, ISC licence), loaded as a fallback face. An icon is a
+// character like any other, drawn in the surrounding text's colour and size,
+// and can sit inside a string ("<shuffle> <repeat>"). Lucide uses the Private
+// Use Area, so icons never clash with text.
 #ifndef ICONS_H
 #define ICONS_H
 
@@ -53,16 +49,15 @@ inline constexpr const char* kLibrary = "\uE553";       // library-big
 inline constexpr const char* kSubtitles = "\uE3A8";     // captions
 inline constexpr const char* kMore = "\uE075";          // chevrons-down
 inline constexpr const char* kFavoriteFolder = "\uE337"; // folder-heart
-// Cut later, from lucide-static 1.82.0, which numbers its glyphs otherwise:
-// put at codepoints of their own from U+E700 on, lowered as the rest were
-// (150 units). They are the options menu's buttons.
+// Cut later from lucide-static 1.82.0, which numbers its glyphs differently:
+// placed from U+E700 on, lowered like the rest (150 units). The options menu's
+// buttons.
 inline constexpr const char* kFullscreen = "\uE700";     // maximize
 inline constexpr const char* kRefresh = "\uE701";        // refresh-cw
 inline constexpr const char* kFilter = "\uE702";         // funnel
 
-// A source's icon as a plugin gives it, an emoji, as the icon that stands
-// for the same thing; one with no counterpart is kept as it is (the emoji
-// font still draws it), and none at all is a plugin's.
+// A plugin's emoji icon as the matching icon; an emoji without one is kept (the
+// emoji font draws it), and none at all means a plugin.
 inline std::string FromEmoji(const std::string& emoji) {
   static const struct {
     const char* emoji;

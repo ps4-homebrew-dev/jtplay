@@ -19,7 +19,6 @@
 
 namespace browse {
 
-
 namespace {
 
 std::string TrimTrailingSlashes(std::string path) {
@@ -28,11 +27,9 @@ std::string TrimTrailingSlashes(std::string path) {
   return path;
 }
 
-// Ids stay plain absolute paths (that is what Browse() takes); the playable
-// and artwork URIs get a scheme, like every other source. Not
-// percent-encoded: both consumers (the player's file protocol and the
-// app's artwork cache) strip the prefix and open the rest verbatim, which
-// is what a path with spaces or '#' in it needs.
+// Ids are plain absolute paths (what Browse() takes); playable and artwork URIs
+// get a scheme. Not percent-encoded: both consumers strip the prefix and open
+// the rest verbatim, as paths with spaces or '#' need.
 std::string FileUri(const std::string& path) {
   return "file://" + path;
 }
@@ -45,9 +42,8 @@ FsSource::FsSource(std::string name, std::string root)
 bool FsSource::Browse(const std::string& id, Listing& out, std::string& error) {
   const std::string dir = TrimTrailingSlashes(id);
 
-  // Ids come back from the UI verbatim, but stay paranoid: only paths
-  // inside this source's root are browsable, and "a/../.." is not inside
-  // 'a' however it starts.
+  // Ids come back from the UI verbatim, but stay paranoid: only paths inside
+  // the root are browsable, and "a/../.." is not inside 'a'.
   if (HasDotSegment(dir) ||
       (root_ != "/" &&
        (dir.compare(0, root_.size(), root_) != 0 ||
@@ -134,9 +130,9 @@ std::string FsSource::SearchHint(const std::string& folder_id) const {
   return "The whole filesystem is too much to search. Open a folder to search in it";
 }
 
-// Breadth first, so what is near comes first; every folder and playable
-// file whose name holds all the words. Each folder is read once, however
-// many ways lead to it (a link back up the tree).
+// Breadth first, so near results come first: every folder and playable file
+// whose name holds all the words. Each folder is read once, however many links
+// lead to it.
 bool FsSource::Search(const std::string& folder_id, const std::string& query, Listing& out,
                       std::string& error) {
   const std::vector<std::string> words = SearchWords(query);
@@ -180,10 +176,9 @@ bool FsSource::Search(const std::string& folder_id, const std::string& query, Li
   return true;
 }
 
-// Local storage is the whole filesystem now. Sources there were once one
-// per drive ("fs:/mnt/usb0", "fs:/data", a PC's home folder): what was
-// saved under those is taken over here. Their ids are absolute paths, so
-// they read the same.
+// Local storage is now the whole filesystem. Sources were once one per drive
+// ("fs:/mnt/usb0", "fs:/data", a PC's home): what was saved under those is
+// taken over here, their ids being absolute paths too.
 bool FsSource::Adopts(const std::string& key, const std::vector<std::string>&) const {
   return root_ == "/" && key.compare(0, 3, "fs:") == 0 && key != Key();
 }

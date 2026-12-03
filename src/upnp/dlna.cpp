@@ -17,9 +17,8 @@ namespace upnp {
 
 namespace {
 
-// UPnP documents come with XML namespaces; matching on the local part of
-// the element name ("service" for "u:service") keeps this independent of
-// whatever prefixes a given server chose.
+// Matches the local part of a namespaced element name ("service" for
+// "u:service"), whatever prefixes the server chose.
 bool NameIs(const XMLElement* e, const char* local) {
   const char* name = e->Name();
   if (!name)
@@ -86,9 +85,8 @@ int64_t ParseDuration(const char* s) {
   return h * 3600 + m * 60 + sec;
 }
 
-// Picks the resource to hand to the player. Everything DLNA streams over
-// plain HTTP announces "http-get" protocolInfo; among those, the first one
-// wins (servers list the original file first and transcodes after it).
+// Picks the resource for the player: the first "http-get" one (servers list the
+// original file first, transcodes after).
 void PickResource(const XMLElement* obj, DidlObject& out) {
   const XMLElement* chosen = nullptr;
   const XMLElement* fallback = nullptr;
@@ -99,10 +97,9 @@ void PickResource(const XMLElement* obj, DidlObject& out) {
     if (!url || !*url)
       continue;
     const char* pi = res->Attribute("protocolInfo");
-    // Servers attach downscaled preview images to videos and music as
-    // extra <res> entries (DLNA.ORG_PN=JPEG_TN and friends). Remember
-    // the first one as the thumbnail and keep it out of the playable
-    // resource selection.
+    // Servers attach preview images to videos and music as extra <res> entries
+    // (DLNA.ORG_PN=JPEG_TN and friends): the first is the thumbnail, and none
+    // is played.
     if (pi && std::strstr(pi, ":image/") && !out.IsImage()) {
       if (out.thumb.empty())
         out.thumb = url;
@@ -110,8 +107,8 @@ void PickResource(const XMLElement* obj, DidlObject& out) {
     }
     if (!fallback)
       fallback = res;
-    // First http-get resource wins, but keep scanning: thumbnail
-    // entries are usually listed after the playable one.
+    // First http-get resource wins, but keep scanning: thumbnails usually come
+    // after the playable one.
     if (!chosen && pi && std::strncmp(pi, "http-get", 8) == 0)
       chosen = res;
   }
@@ -200,8 +197,8 @@ bool Soap(const MediaServer& server, const char* action, const std::string& args
   return true;
 }
 
-// The page of a Browse or Search response: appends its objects to 'out'
-// and reports how many the page carried plus the server's TotalMatches.
+// Appends a Browse or Search response page's objects to 'out' and reports how
+// many it carried plus the server's TotalMatches.
 bool ParsePage(const MediaServer& server, const XMLElement* response, BrowseResult& out,
                uint32_t* returned, std::string& error) {
   const std::string didl_xml = ChildText(response, "Result");
@@ -210,8 +207,8 @@ bool ParsePage(const MediaServer& server, const XMLElement* response, BrowseResu
   const uint32_t number_returned =
       (uint32_t)std::strtoul(ChildText(response, "NumberReturned").c_str(), nullptr, 10);
 
-  // The Result payload is DIDL-Lite XML that arrived entity-escaped inside
-  // the envelope; tinyxml2 already unescaped it when reading the text.
+  // The Result payload is DIDL-Lite, entity-escaped in the envelope; tinyxml2
+  // already unescaped it.
   XMLDocument didl;
   if (didl.Parse(didl_xml.c_str(), didl_xml.size()) != tinyxml2::XML_SUCCESS ||
       !didl.RootElement()) {
@@ -219,10 +216,9 @@ bool ParsePage(const MediaServer& server, const XMLElement* response, BrowseResu
     return false;
   }
 
-  // A relative URL in the listing is relative to the server's base, as
-  // every other URL of its description is; not to the control URL, which
-  // may sit in another directory. (DescribeServer always sets a base; a
-  // MediaServer filled in some other way falls back on the control URL.)
+  // Relative URLs in a listing are relative to the server's base, like the rest
+  // of its description, not to the control URL. (DescribeServer always sets a
+  // base; otherwise the control URL is the fallback.)
   const std::string& base = server.base_url.empty() ? server.control_url : server.base_url;
   uint32_t parsed = 0;
   for (const XMLElement* e = didl.RootElement()->FirstChildElement(); e;
@@ -236,16 +232,15 @@ bool ParsePage(const MediaServer& server, const XMLElement* response, BrowseResu
     parsed++;
   }
 
-  // Trust the larger of the two; some servers report NumberReturned=0
-  // while still returning objects.
+  // Trust the larger: some servers report NumberReturned=0 while returning
+  // objects.
   *returned = std::max(parsed, number_returned);
   return true;
 }
 
-// One Browse SOAP round trip; appends the page to 'out' and reports how
-// many objects the page carried plus the server's TotalMatches. 'flag' is
-// BrowseDirectChildren (a folder's listing) or BrowseMetadata (the object
-// itself, which the spec wants asked for with start = count = 0).
+// One Browse round trip (see ParsePage). 'flag' is BrowseDirectChildren (a
+// folder's listing) or BrowseMetadata (the object itself, which the spec wants
+// asked with start = count = 0).
 bool BrowsePage(const MediaServer& server, const std::string& object_id, const char* flag,
                 uint32_t start, uint32_t count, BrowseResult& out, uint32_t* returned,
                 std::string& error) {
@@ -262,10 +257,9 @@ bool BrowsePage(const MediaServer& server, const std::string& object_id, const c
          ParsePage(server, response, out, returned, error);
 }
 
-// Pages of a listing (Browse or Search, as 'page' does one) from 'start'
-// on, until there are none left or 'max_objects' are in. A page that fails
-// after the first leaves 'next' at the object it was to start with, so
-// asking again carries on from there; 'next' is 0 when it is all in.
+// Pages of a listing (as 'page' fetches one) from 'start' until none are left
+// or 'max_objects' are in. If a later page fails, 'next' is left at its start
+// so asking again continues; 0 when all is in.
 template <typename Page>
 bool Collect(Page page, uint32_t start, size_t max_objects, BrowseResult& out,
              uint32_t& next, std::string& error) {
@@ -369,10 +363,8 @@ bool DescribeServer(const std::string& location, MediaServer& out, std::string& 
   if (out.friendly_name.empty())
     out.friendly_name = out.model.empty() ? "Media server" : out.model;
 
-  // The device's own icons (UPnP device description, <iconList>): the
-  // picture the server wants to be known by. Take the biggest raster one,
-  // PNG preferred over JPEG on a tie; the UI can draw neither an SVG nor an
-  // .ico, so those are skipped rather than handed to the artwork cache.
+  // The device's own icons (<iconList>): take the biggest raster one, PNG over
+  // JPEG on a tie. SVG and .ico are skipped: the UI draws neither.
   if (const XMLElement* icons = FirstChildLocal(device, "iconList")) {
     long best = -1;
     for (const XMLElement* icon = icons->FirstChildElement(); icon;
@@ -450,8 +442,8 @@ bool CanSearchTitles(const MediaServer& server) {
 bool Search(const MediaServer& server, const std::string& container_id,
             const std::string& query, uint32_t start, BrowseResult& out, uint32_t& next,
             std::string& error, size_t max_objects) {
-  // Every word, in any of the fields the server can look in: "miles kind"
-  // finds Kind of Blue by Miles Davis.
+  // Every word, in any field the server searches: "miles kind" finds Kind of
+  // Blue by Miles Davis.
   std::vector<const char*> fields = {"dc:title"};
   for (const char* f : {"upnp:artist", "dc:creator", "upnp:album", "upnp:genre"})
     if (HasCap(server.search_caps, f))

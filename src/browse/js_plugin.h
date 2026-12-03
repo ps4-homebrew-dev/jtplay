@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// One JavaScript plugin: a script file evaluated in a QuickJS runtime of its
-// own, and everything the host puts at its disposal there. The script's side
-// of it is described in docs/plugins.md; in short it gets
+// One JavaScript plugin: a script evaluated in its own QuickJS runtime, and
+// what the host gives it (described in docs/plugins.md):
 //
 //   console    log / info / debug / warn / error
 //   http       get / post / request / json / all      (js_http.cpp)
@@ -13,9 +12,8 @@
 //   atob, btoa
 //   jtplay     { api, version, platform }
 //
-// The natives are in js_plugin.cpp and js_http.cpp; what can be written in
-// JavaScript is, in the prelude (js_prelude.h), which is evaluated in every
-// runtime before the plugin's script.
+// Natives are in js_plugin.cpp and js_http.cpp; the rest is JavaScript in the
+// prelude (js_prelude.h), run before every plugin's script.
 #ifndef BROWSE_JS_PLUGIN_H
 #define BROWSE_JS_PLUGIN_H
 
@@ -33,8 +31,7 @@
 
 namespace browse {
 
-// The version of the plugin interface, as 'jtplay.api'. Goes up when
-// something is added; nothing a script relied on has been taken away.
+// The plugin interface version, as 'jtplay.api'. Additions only:
 //   1  http, console; discover / browse / search / resolve
 //   2  http.all and http.json, storage, settings, util, xml, atob / btoa;
 //      resolve() may return headers and subtitles; functions may be async
@@ -51,25 +48,22 @@ struct JsEnvironment {
   std::string app_version;
   std::string platform; // "ps4", "linux", ...
   std::shared_ptr<PluginSettings> settings = std::make_shared<PluginSettings>();
-  // For tests: a request whose URL begins with 'first' goes to 'second'
-  // plus the rest instead, so a plugin can be run against a stand-in for
-  // the service it talks to. The app sets none.
+  // For tests: a request URL starting with 'first' goes to 'second' plus the
+  // rest instead, to run a plugin against a stand-in service. The app sets
+  // none.
   std::vector<std::pair<std::string, std::string>> url_rewrites;
   // console.*, and the host's own remarks about a plugin. Called from
   // whatever thread the plugin runs on. Unset: standard error.
   std::function<void(JsLogLevel, const std::string& plugin, const std::string& text)> log;
 };
 
-// One loaded plugin script: owns the QuickJS runtime and the provider
-// object the script returned. Shared by the provider and every source it
-// discovers, so an in-flight browse keeps the runtime alive across a
-// rescan.
+// One loaded plugin script: owns the QuickJS runtime and the provider object
+// the script returned. Shared by the provider and its sources, so an in-flight
+// browse keeps the runtime alive across a rescan.
 //
-// A runtime may only be touched by one thread at a time, hence 'mutex':
-// whoever uses 'ctx' or 'provider', or calls a member marked "runtime",
-// holds it. The script is evaluated on one thread and called from others,
-// so every entry point also refreshes QuickJS' notion of where the stack
-// starts (Call() does).
+// A runtime is single-threaded: whoever uses 'ctx' or 'provider', or calls a
+// member marked "runtime", holds 'mutex'. Calls come from several threads, so
+// each entry point also resets QuickJS' stack base (Call() does).
 class JsPlugin {
 public:
   JsPlugin(const std::string& path, std::shared_ptr<const JsEnvironment> env);
@@ -80,7 +74,7 @@ public:
 
   // "" once the script loaded and returned a well-formed provider object.
   const std::string& LoadError() const { return load_error_; }
-  // The provider's name (falls back to the file name).
+  // Falls back to the file name.
   const std::string& ProviderName() const { return name_; }
   // The file name without ".js": names the plugin's storage and settings.
   const std::string& Id() const { return id_; }
@@ -93,56 +87,48 @@ public:
   // user has picked one; "" for one that was never declared).
   std::string SettingValue(const std::string& key) const;
 
-  // Runtime. Calls object.function(args...) with 'this' set to 'object',
-  // under a watchdog and the calling thread's cancel token. When the script
-  // returns a promise (an async function), it is waited for. On success
-  // 'result' holds a reference the caller frees; otherwise 'error' says
-  // what went wrong, and is net::kCancelledError when given up on.
+  // Runtime. Calls object.function(args...) under a watchdog and the calling
+  // thread's cancel token, awaiting a returned promise. On success the caller
+  // frees 'result'; otherwise 'error' says why (net::kCancelledError when
+  // cancelled).
   //
-  // 'missing' (if given) is set when the object has no such function, which
-  // then is not an error: 'result' is undefined and the call returns true.
+  // 'missing', if given, is set when there is no such function; that is not an
+  // error: 'result' is undefined and the call returns true.
   bool Call(JSValue object, const char* function, int argc, JSValue* argv, JSValue& result,
             std::string& error, bool* missing = nullptr);
 
-  // Runtime. Pushes the watchdog's deadline back by 'by'. Blocking native
-  // calls (an HTTP request) are not script time, so they must not count.
+  // Runtime. Pushes the watchdog deadline back by 'by': blocking native calls
+  // (HTTP) are not script time.
   void ExtendDeadline(std::chrono::steady_clock::duration by);
 
   // Runtime. The plugin's HTTP client; null if libcurl could not be set up.
   net::HttpClient* Http() const { return http_.get(); }
 
-  // How much the script's own heap may hold. A plugin's http.json() can parse
-  // a response of up to 8 MiB (see js_http.cpp), and a parsed document takes
-  // several times its text, so a large listing needs room: Pluto TV sends a
-  // whole series, every episode of every season, in one answer, and at the
-  // 32 MiB this used to be it failed with QuickJS's "InternalError: out of
-  // memory" while the process heap was nowhere near full. This budget is the
-  // script's own; nothing else sees it.
+  // The script's own heap limit. http.json() parses up to 8 MiB, and a parsed
+  // document takes several times its text: at 32 MiB, Pluto TV's whole-series
+  // answers failed with "out of memory".
   static constexpr size_t kMemoryLimitBytes = 64u << 20;
 
   void Log(JsLogLevel level, const std::string& text) const;
 
-  // Any thread, no lock needed: lets go of a reference into the runtime
-  // (a source object, when its JsSource goes). It is only noted here and
-  // freed the next time the runtime is entered, so that dropping a source
-  // on the main thread never waits for a script that is busy elsewhere.
+  // Any thread, no lock: lets go of a reference into the runtime. Only queued
+  // here and freed on the next entry, so dropping a source on the main thread
+  // never waits for a busy script.
   void Release(JSValue value);
 
   std::mutex mutex;         // serializes all runtime access
 
-  // Any thread: takes 'mutex', waiting for another thread's call only as
-  // long as the calling thread's cancel token (net::CancelScope) allows.
-  // The lock comes back unowned when it was cancelled meanwhile: a play
-  // pressed while the same plugin lists a slow folder can be backed out of.
+  // Any thread: takes 'mutex', waiting only as long as the calling thread's
+  // cancel token allows (unowned if cancelled), so a play pressed while the
+  // plugin lists a slow folder can be backed out of.
   std::unique_lock<std::mutex> Enter();
 
-  // A call in all, its HTTP requests included, may take this long. The
-  // watchdog (kCallTimeoutMs, js_plugin.cpp) counts only script time, so
-  // without this a script fetching page after page would hold the runtime,
-  // and everything else waiting for it, as long as it liked.
+  // Wall-clock limit for a whole call, HTTP included. The watchdog
+  // (kCallTimeoutMs) counts only script time, so without this a script fetching
+  // page after page could hold the runtime indefinitely.
   static constexpr int kCallWallMs = 60000;
-  // Runtime. What is left of that, in ms, for the call being run (at least
-  // 1); 0 when no call runs.
+  // Runtime. What is left of that for the current call, in ms (at least 1); 0
+  // when no call runs.
   long WallRemainingMs() const;
   JSRuntime* rt = nullptr;
   JSContext* ctx = nullptr; // null if the runtime could not be created

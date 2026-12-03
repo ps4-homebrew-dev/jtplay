@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The home screen: tabs across the top, the page of the one in focus below.
+// The home screen: tabs across the top, the focused tab's page below.
 //
 //   Home        rows of cards: Now playing, Continue watching
 //   Favorites   the favorites, in the browse view (OpenFavoritesTab)
 //   Sources     every source, in the browse view (app_sources.cpp)
 //   Settings    a list of what can be set (app_settings.cpp)
 //
-// Down from a tab enters its page, up from the page's first row returns.
-// The banner shows the card in focus, large, as streaming apps do.
+// Down from a tab enters its page; up from the first row returns. The banner
+// shows the focused card large, as streaming apps do.
 #include <algorithm>
 
 #include "app.h"
@@ -121,7 +121,7 @@ void App::MoveTab(int delta) {
   const int n = (int)tabs_.size();
   if (n == 0)
     return;
-  // Tabs stop at either end, rather than wrap round behind the screen edge.
+  // Tabs stop at either end rather than wrap.
   const int to = std::clamp(sel_tab_ + delta, 0, n - 1);
   if (to == sel_tab_)
     return;
@@ -186,10 +186,9 @@ void App::GoToTab(int index) {
   }
 }
 
-// The tabs over a tab page (the list of sources, the favorites): along
-// them to the other tabs, down (or select) into the page; back, as from
-// any tab, to Home's rows (or to what plays behind the menus). Options:
-// what is done to all of the page.
+// The tabs over a tab page (sources, favorites): along them to the other tabs,
+// down or select into the page; back, as from any tab, to Home's rows (or what
+// plays behind the menus). Options: actions on the whole page.
 void App::HandleKeySourcesTabs(Rml::Event& event, int key) {
   switch (key) {
   case Rml::Input::KI_LEFT:
@@ -252,8 +251,8 @@ void App::RebuildShelves() {
   const TabKind place = sel_tab_ < (int)tabs_.size() ? tabs_[sel_tab_].kind : TabKind::Home;
   const bool settings = place == TabKind::Settings;
 
-  // What the rows were, to keep the focus on the same row when the one of
-  // what is playing comes or goes above it.
+  // Whether the now-playing row was there, to keep the focus on the same row
+  // when it comes or goes above.
   const bool had_now_playing = NowPlayingShelf(0);
   shelves_.clear();
   Set("home_compact", bind_home_compact_, settings);
@@ -276,8 +275,7 @@ void App::RebuildShelves() {
       shelves_.push_back(std::move(resume));
   }
 
-  // Nothing to show: Home before anything was played (or with all of it
-  // finished).
+  // Nothing to show: Home before anything was played (or all finished).
   const bool empty = place == TabKind::Home && shelves_.empty();
   Set("hero_icon", bind_hero_icon_, Rml::String(empty ? icon::kHome : ""));
   Set("hero_title", bind_hero_title_, Rml::String(empty ? "Welcome" : ""));
@@ -298,8 +296,7 @@ void App::RebuildShelves() {
   }
   shelf_card_sel_.resize(shelves_.size(), 0);
   sel_shelf_ = std::clamp(sel_shelf_, 0, std::max(0, (int)shelves_.size() - 1));
-  // The focus on the rows, if there are any and it is not up on the tabs
-  // (as at the start).
+  // The focus on the rows, if any and it is not up on the tabs (as at start).
   if (shelves_.empty())
     Set("home_shelves", bind_home_shelves_, false);
   else if (home_rows_wanted_ && !settings && view_ == View::Home)
@@ -341,8 +338,8 @@ void App::RebuildCards() {
             card.subtitle = FormatTime((p.duration - p.position) * 1000000) + " left";
         }
       }
-      // Time left, and where it is from; what kind of entry it is only
-      // when there is nothing else to say.
+      // Time left and where it is from; the entry kind only when there is
+      // nothing else to say.
       if (!where.empty())
         card.subtitle += (card.subtitle.empty() ? "" : "  ·  ") + where;
       if (card.subtitle.empty())
@@ -384,7 +381,6 @@ void App::FocusHomeCard(const std::string& id) {
 bool App::FeaturedIndex(int& shelf, int& card) const {
   if (view_ != View::Home || shelves_.empty())
     return false;
-  // (Only Home has the banner.)
   if (sel_tab_ >= (int)tabs_.size() || tabs_[sel_tab_].kind != TabKind::Home)
     return false;
   if (bind_home_shelves_) {
@@ -445,9 +441,8 @@ void App::ActivateCard() {
   const browse::Entry entry = *card;
   const browse::SourcePtr shelf_source = shelves_[sel_shelf_].source;
 
-  // The source a card came from may not have been found yet; look for it
-  // first. A plugin's source may well be needed to play at all (resolve()
-  // hands out fresh URIs).
+  // The card's source may not have been found yet: look for it first. A plugin
+  // source may be needed to play at all (resolve() mints fresh URIs).
   std::string key, id;
   if (library::DecodeId(entry.id, key, id) && !SourceKnown(key)) {
     const Group group = browse::GroupOfKey(key);
@@ -467,8 +462,8 @@ void App::ActivateCard() {
 
 void App::OpenCard(const browse::Entry& entry,
                    const browse::SourcePtr& shelf_source) {
-  // The card's own library source resolves and browses through the source
-  // the entry came from.
+  // The card's library source resolves and browses through the entry's own
+  // source.
   current_source_ = shelf_source;
   if (entry.IsFolder()) {
     home_return_id_ = entry.id; // back from it: to this card
@@ -487,9 +482,9 @@ void App::OpenCard(const browse::Entry& entry,
     RebuildDetail();
     RequestBrowse(entry.id, entry.name, false);
   } else {
-    // Continue watching: from where it was left, without asking (the
-    // options menu has "Play from beginning"), in the folder it was played
-    // from when that is known: the next item, and back, as they were then.
+    // Continue watching resumes without asking (the options menu has "Play from
+    // beginning"), in the folder it was played from when known, so next and
+    // back work as they did then.
     if (shelf_source == continue_source_ && ResumeInPlace(entry))
       return;
     PlayEntry(entry, shelf_source == continue_source_);
@@ -588,7 +583,7 @@ void App::HandleKeyHome(Rml::Event& event, int key) {
   case Rml::Input::KI_SPACE:
     SearchAllSources();
     break;
-  // Triangle: adds the card in focus to Favorites, or removes it.
+  // Triangle toggles the focused card in Favorites.
   case Rml::Input::KI_T:
   case Rml::Input::KI_TAB:
     if (!NowPlayingShelf(sel_shelf_)) {

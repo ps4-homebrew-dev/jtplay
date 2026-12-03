@@ -29,34 +29,31 @@
 #endif
 #include "util/image_size.h"
 
-
 #ifndef JTPLAY_VERSION
 #define JTPLAY_VERSION "dev"
 #endif
 namespace artcache {
 namespace {
 
-// Artwork is decoration; nothing here is worth a long stall on the worker
-// thread or a large allocation on a console with no swap.
+// Artwork is decoration: not worth a long stall on the worker or a large
+// allocation on a console with no swap.
 constexpr size_t kMaxImageBytes = 12u << 20;
-// From an SMB share, where a folder of camera originals is the usual case:
-// read whole into memory, so not without a limit either.
+// SMB shares often hold camera originals, read whole into memory: still
+// bounded.
 constexpr size_t kMaxSmbImageBytes = 24u << 20;
 constexpr long kStallTimeoutMs = 15000; // no data for this long: give up
 // Artwork downloads say who is asking (see Fetch).
 constexpr const char* kUserAgent =
   "jtplay/" JTPLAY_VERSION " (+https://github.com/ps4-homebrew-dev/jtplay)";
 
-// What the cache may keep, in files and in bytes; past either, the least
-// lately used go, down to nine tenths, so that one more file does not mean
-// another sweep. The disk the cache is on also holds the library and the
-// settings, which must still fit when the disk is nearly full.
+// Cache limits in files and bytes; past either, the least recently used go,
+// down to nine tenths so the next file doesn't sweep again. The disk also holds
+// the library and settings, which must still fit.
 constexpr size_t kMaxCachedFiles = 8192;            // covers and their copies
 constexpr uint64_t kMaxCachedBytes = 512ull << 20;  // of /download0's 1 GiB on a PS4
-// URIs that failed (a dead host, an HTML error page) are remembered so the
-// same one is not asked for again, but they have no file behind them for
-// TrimLocked to drop them by: without a bound of their own they accumulate
-// for the life of the process, one per dead image.
+// Failed URIs (a dead host, an HTML error page) are remembered so they aren't
+// asked again. With no file for TrimLocked to drop them by, they need a bound
+// of their own.
 constexpr size_t kMaxFailedUris = 256;
 
 std::mutex g_mutex;               // guards everything below
@@ -69,13 +66,11 @@ struct OnDisk {
 };
 std::map<std::string, OnDisk> g_ondisk; // "<hash>" -> its file
 uint64_t g_bytes = 0;                   // of everything in g_ondisk
-// The index keys that resolved to nothing (""), oldest first: they have no
-// file for TrimLocked to drop them by, so they are bounded on their own.
+// Index keys that resolved to nothing, oldest first (see kMaxFailedUris).
 std::deque<std::string> g_failed;
 
-// A name for a file being written, unique to this process and call: two
-// threads may be making the same file at once (a cover and its thumbnail
-// asked for together), and each renames its own into place.
+// A unique temp name per process and call: two threads may write the same file
+// (a cover and its thumbnail), each renaming its own into place.
 std::string TempSuffix() {
   static std::atomic<unsigned> counter{0};
   return ".tmp" + std::to_string(counter++);
@@ -97,10 +92,9 @@ std::string HashKey(const std::string& uri) {
   return std::string(buf);
 }
 
-// SDL_image picks the decoder from the extension we store under, so sniff
-// the actual bytes rather than trusting the server's Content-Type. A server
-// that answers an <img> request with an HTML error page is the common case
-// this catches.
+// SDL_image picks its decoder by the stored extension, so sniff the bytes
+// rather than trust Content-Type. Catches servers answering an image request
+// with an HTML error page.
 const char* SniffImageExt(const std::string& b) {
   if (b.size() >= 3 && (unsigned char)b[0] == 0xff && (unsigned char)b[1] == 0xd8)
     return "jpg";
@@ -141,8 +135,7 @@ bool Downloadable(const std::string& uri) {
   return false;
 }
 
-// Splits "art-<16 hex>.<ext>" back into its hash. Returns "" for anything
-// else in the directory, which is then left alone.
+// "art-<16 hex>.<ext>" -> the hash; "" for anything else, which is left alone.
 std::string HashFromFilename(const std::string& name) {
   if (name.compare(0, 4, "art-") != 0 || name.size() < 4 + 16 + 2)
     return {};
@@ -154,8 +147,8 @@ std::string HashFromFilename(const std::string& name) {
   return hash;
 }
 
-// Forgets the least lately used files once the cache is past either limit,
-// and unlinks them. 'keep' (the file just written) stays in any case.
+// Drops the least recently used files once past either limit. 'keep' (the file
+// just written) stays.
 void TrimLocked(const std::string& keep = std::string()) {
   if (g_ondisk.size() <= kMaxCachedFiles && g_bytes <= kMaxCachedBytes)
     return;
@@ -183,7 +176,6 @@ void TrimLocked(const std::string& keep = std::string()) {
     it = removed.count(it->second) ? g_index.erase(it) : std::next(it);
 }
 
-// Indexes a file now in the cache directory.
 void AddLocked(const std::string& hash, const std::string& path, bool trim) {
   struct stat st = {};
   if (::stat(path.c_str(), &st) != 0)
@@ -203,9 +195,8 @@ void TouchLocked(OnDisk& entry) {
   entry.used = std::time(nullptr);
 }
 
-// Records what a URI resolved to. An empty path is a failure, kept so the
-// same dead URL is not asked for again; those have no file behind them, so
-// only the oldest kMaxFailedUris are kept.
+// Records what a URI resolved to. An empty path is a failure, remembered so a
+// dead URL isn't asked again; only the newest kMaxFailedUris are kept.
 void RememberLocked(const std::string& key, const std::string& path) {
   auto it = g_index.find(key);
   const bool was_failed = it != g_index.end() && it->second.empty();
@@ -224,9 +215,8 @@ void RememberLocked(const std::string& key, const std::string& path) {
   }
 }
 
-// True when no pixel of 'rgba' (RGBA32) is transparent at all: a photo or
-// a cover, stored as a JPEG a fraction of the PNG's size. Logos and station
-// icons with a transparent background stay PNG.
+// True when no pixel is transparent: a photo or cover, stored as a JPEG a
+// fraction of the PNG's size. Transparent logos stay PNG.
 bool Opaque(const SDL_Surface* rgba) {
   for (int y = 0; y < rgba->h; y++) {
     const uint8_t* row = (const uint8_t*)rgba->pixels + (size_t)y * rgba->pitch;
@@ -252,13 +242,12 @@ bool Initialize(const std::string& dir) {
   if (::mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST)
     return false;
 
-  // Whatever a previous run downloaded is still good: index it by hash so
-  // Lookup() resolves without touching the network.
+  // A previous run's downloads are still good: index them so Lookup() resolves
+  // without the network.
   if (DIR* d = ::opendir(dir.c_str())) {
     while (struct dirent* de = ::readdir(d)) {
       const std::string name = de->d_name;
-      // Half of a write that never finished (the process was stopped
-      // before the rename): not artwork, and nothing will finish it.
+      // A write interrupted before its rename: nothing will finish it.
       if (name.find(".tmp") != std::string::npos) {
         ::remove((dir + "/" + name).c_str());
         continue;
@@ -319,16 +308,14 @@ Status Lookup(const std::string& uri, std::string& path) {
 
 namespace {
 
-// The cache key of a scaled copy: its own entry, next to the original's.
-// The thumbnail keeps the suffix it always had, so existing caches stay
-// valid.
+// The cache key of a scaled copy. The thumbnail keeps its old suffix so
+// existing caches stay valid.
 std::string ScaledKey(const std::string& uri, int size) {
   return size == kThumbSize ? uri + "#thumb" : uri + "#s" + std::to_string(size);
 }
 
-// Box-filter downscale of an RGBA32 surface: every destination pixel is
-// the average of the source pixels it covers, which keeps fine detail from
-// turning into the shimmer a nearest-neighbour scale gives.
+// Box-filter downscale of an RGBA32 surface: each pixel averages the source
+// pixels it covers, avoiding nearest-neighbour shimmer.
 SDL_Surface* Downscale(SDL_Surface* src, int w, int h) {
   SDL_Surface* dst = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
   if (!dst)
@@ -356,10 +343,8 @@ SDL_Surface* Downscale(SDL_Surface* src, int w, int h) {
   return dst;
 }
 
-// The EXIF orientation of a JPEG (1..8; 1 = as stored), from the APP1
-// segment at the start of the file. Cameras and phones store the sensor's
-// pixels as they came and only note how the camera was held; SDL_image
-// ignores the note, so without this every portrait photo lies on its side.
+// A JPEG's EXIF orientation (1..8; 1 = as stored) from its APP1 segment.
+// SDL_image ignores it, so without this portrait photos lie on their side.
 int ExifOrientation(const std::string& path) {
   FILE* f = std::fopen(path.c_str(), "rb");
   if (!f)
@@ -459,14 +444,13 @@ Status LookupScaled(const std::string& uri, int size, std::string& path) {
       return Status::Missing;
     }
   }
-  // No cache directory: nowhere to put a scaled copy, so the original it is.
+  // No cache directory: no place for a scaled copy, so the original.
   return Lookup(uri, path);
 }
 
-// Decodes the original, turns it upright, scales it to fit 'size' and
-// stores it; the original itself when it is small and upright already.
-// JPEG, unless something in the picture is transparent (logos, station
-// icons): a PNG of a photo's thumbnail is larger than the photo itself.
+// Decodes the original, turns it upright, scales it to fit 'size' and stores
+// it; the original itself when already small and upright. JPEG unless
+// transparent: a PNG thumbnail of a photo is larger than the photo.
 std::string FetchScaled(const std::string& uri, int size) {
   std::string path;
   const Status status = LookupScaled(uri, size, path);
@@ -576,18 +560,17 @@ std::string Fetch(const std::string& uri) {
   } else
 #endif
   {
-    // A client per artwork thread, for the life of the thread: it keeps its
-    // connections and TLS sessions warm across a listing (HttpClient is not
-    // for sharing between threads).
+    // One client per artwork thread for its lifetime, keeping connections and
+    // TLS sessions warm (HttpClient is not thread safe).
     thread_local net::HttpClient client;
 
     net::HttpClient::Request req;
     req.url = uri;
     req.headers = net::PrefixHeaders(uri); // what the plugin said the server wants
-    // Who is asking, unless that says: some image hosts (Wikimedia's) turn
-    // away a request that names only a program. Only here: what plugins
-    // fetch keeps the plain name, as the services they talk to may serve
-    // another stream to another client (Pluto TV's ads went out of step).
+    // Say who is asking unless the request does: some image hosts (Wikimedia)
+    // refuse a bare program name. Only here: plugin requests keep the plain
+    // name, as services may serve another client differently (Pluto TV's ads
+    // went out of step).
     bool named = false;
     for (const auto& header : req.headers)
       named = named || !::strcasecmp(header.first.c_str(), "User-Agent");
@@ -608,8 +591,8 @@ std::string Fetch(const std::string& uri) {
       const std::string name = "art-" + HashKey(uri) + "." + ext;
       const std::string final_path = dir + "/" + name;
 
-      // Write beside the target and rename: Lookup() runs on the UI thread
-      // and must never see a half-written file.
+      // Write beside the target and rename: Lookup() runs on the UI thread and
+      // must never see a half-written file.
       const std::string tmp_path = final_path + TempSuffix();
       bool ok = false;
       if (FILE* f = std::fopen(tmp_path.c_str(), "wb")) {
@@ -640,8 +623,8 @@ std::string EdgeColor(const std::string& path) {
   SDL_FreeSurface(loaded);
   if (!s)
     return {};
-  // Every pixel of the outermost ring: their average, and how far they
-  // stray from it.
+  // The outermost ring of pixels: their average, and how far they stray from
+  // it.
   std::vector<const uint8_t*> ring;
   auto at = [s](int x, int y) {
     return (const uint8_t*)s->pixels + (size_t)y * s->pitch + (size_t)x * 4;
@@ -662,7 +645,7 @@ std::string EdgeColor(const std::string& path) {
         sum[c] += p[c];
     const double n = (double)ring.size();
     const double mean[4] = {sum[0] / n, sum[1] / n, sum[2] / n, sum[3] / n};
-    // One colour: hardly any pixel of the ring more than a little off.
+    // One colour: hardly any ring pixel more than a little off.
     size_t off = 0;
     for (const uint8_t* p : ring) {
       const double d = std::abs(p[0] - mean[0]) + std::abs(p[1] - mean[1]) +

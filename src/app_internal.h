@@ -25,9 +25,9 @@ inline constexpr float kEntryRowPitch = 72.0f + 6.0f;     // list .entry-row
 inline constexpr int kGridColumns = 6;                    // grid .entry-row
 inline constexpr float kGridGap = 24.0f;                  // grid #entry-list gap
 inline constexpr float kGridRowPitch = 252.0f + kGridGap;  // tile + gap
-// The entry list's window (App::SyncEntryWindow): rows in it, and how near
-// its edge the selection may come before it moves. A screen holds about
-// twelve list rows, or three of tiles.
+// The entry list's window (App::SyncEntryWindow): rows in it, and how near its
+// edge the selection may get before it moves. A screen holds about twelve list
+// rows, or three of tiles.
 inline constexpr int kWindowRows = 80;
 inline constexpr int kWindowMargin = 20;
 inline constexpr int kWindowGridRows = 14;
@@ -45,7 +45,6 @@ inline constexpr int kSeekPages = 5;
 // Pages in a row with nothing to play (all folders, say) after which
 // playback that ran out of a folder stops looking for more.
 inline constexpr int kQueueEmptyPages = 5;
-// A folder of favorites' name, as typed.
 inline constexpr size_t kFolderNameMaxLength = 60;
 // What a plugin's text setting may be: a sign-in token runs to a couple of
 // thousand characters.
@@ -90,10 +89,8 @@ inline constexpr int kDiscoveryWaitMs = 2500;
 // after the DLNA search, in the same scan of the network group.
 inline constexpr int kSmbDiscoveryWaitMs = 1500;
 
-// Seconds since startup, from RmlUi's system interface.
 // Index after moving 'delta' rows in a list of 'count': single steps wrap
-// around the ends (down on the last row lands on the first, and back),
-// bigger jumps stop at them.
+// around the ends, bigger jumps stop at them.
 inline int StepIndex(int index, int delta, int count) {
   if (count <= 0)
     return 0;
@@ -102,8 +99,8 @@ inline int StepIndex(int index, int delta, int count) {
   return std::clamp(index + delta, 0, count - 1);
 }
 
-// The next choice of 'count' on from 'index': back for d < 0, else on
-// (select steps on too); round at either end.
+// The next choice of 'count' from 'index': back for d < 0, else on; wrapping at
+// either end.
 inline int StepChoice(int index, int d, int count) {
   return (index + (d < 0 ? count - 1 : 1)) % count;
 }
@@ -182,10 +179,8 @@ inline std::string FormatSize(int64_t bytes) {
   return buf;
 }
 
-// Seconds since the epoch -> local "2024-03-01" (with_time: "2024-03-01
-// 14:22"); "" when unknown.
-// Whether a date carries a time worth showing: a source that only knows
-// the day gives midnight.
+// Whether a date carries a time worth showing: a source that only knows the day
+// gives midnight.
 inline bool HasTimeOfDay(int64_t epoch) {
   if (epoch <= 0)
     return false;
@@ -195,6 +190,8 @@ inline bool HasTimeOfDay(int64_t epoch) {
   return tm.tm_hour != 0 || tm.tm_min != 0;
 }
 
+// Seconds since the epoch -> local "2024-03-01" (with_time: "2024-03-01
+// 14:22"); "" when unknown.
 inline std::string FormatDate(int64_t epoch, bool with_time) {
   if (epoch <= 0)
     return {};
@@ -229,8 +226,8 @@ inline const char* TypeLabel(const browse::Entry& e) {
   }
 }
 
-// The name to show for an entry: a file's media extension ("Episode
-// 1.mkv") says nothing anyone on the couch needs to know.
+// The name to show: a media extension ("Episode 1.mkv") means nothing to
+// anyone on the couch.
 inline std::string DisplayName(const browse::Entry& e) {
   if (e.name.empty())
     return "(untitled)";
@@ -242,9 +239,8 @@ inline std::string DisplayName(const browse::Entry& e) {
   return e.name;
 }
 
-// Width of a resume bar ("37%") for 'position' of 'duration' seconds, or
-// "0%" when there is nothing to show. Never less than a sliver, so a bar
-// that is there can be seen.
+// Width of a resume bar ("37%") for 'position' of 'duration' seconds;
+// "0%" when there is nothing to show. Never less than a visible sliver.
 inline std::string ProgressWidth(int64_t position, int64_t duration) {
   if (position <= 0 || duration <= 0)
     return "0%";

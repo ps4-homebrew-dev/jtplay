@@ -33,8 +33,8 @@ namespace {
 
 // How long libsmb2 waits for the server, per request.
 constexpr int kTimeoutSeconds = 15;
-// Read ahead of the player: one request this big serves many of mpv's
-// small reads, and each request is a round trip.
+// Read ahead of the player: one large request serves many of mpv's small reads,
+// each request being a round trip.
 constexpr size_t kReadChunk = 1u << 20;
 
 std::string Lower(std::string s) {
@@ -51,21 +51,18 @@ std::string ForServer(const std::string& path) {
   return path.substr(at);
 }
 
-// smb2_set_authentication()'s value for NTLM: SMB2_SEC_NTLMSSP, which 6.2
-// has only in a header it does not install (libsmb2-private.h).
+// SMB2_SEC_NTLMSSP, which 6.2 only defines in an uninstalled header.
 constexpr int kSecNtlmssp = 1;
 
-// A new context, set up the same way for every use.
 smb2_context* NewContext() {
   smb2_context* ctx = smb2_init_context();
   if (!ctx)
     return nullptr;
   smb2_set_timeout(ctx, kTimeoutSeconds);
   smb2_set_security_mode(ctx, SMB2_NEGOTIATE_SIGNING_ENABLED);
-  // NTLM, always. Left to itself, a libsmb2 built with Kerberos (as
-  // distributions build it) tries that first, and a guest, or a user of
-  // a NAS that is in no realm, never gets past it ("gss_import_name: An
-  // invalid name was supplied").
+  // NTLM always. A libsmb2 built with Kerberos (as distributions build it)
+  // tries that first, and a guest or a NAS user in no realm never gets past it
+  // ("gss_import_name: An invalid name was supplied").
   smb2_set_authentication(ctx, kSecNtlmssp);
   return ctx;
 }
@@ -76,13 +73,13 @@ std::string ErrorOf(smb2_context* ctx, const std::string& what) {
 }
 
 std::mutex g_mutex;
-// Which of the two guest sign-ins (see SignIn) a server took last, by
-// address: tried first next time, so a connection is one round trip.
+// Which guest sign-in (see SignIn) a server took last, by address: tried first
+// next time.
 std::map<std::string, int> g_guest_form;
 std::map<std::string, std::string> g_hosts;       // address -> host name
 std::map<std::string, Credentials> g_credentials; // host name -> its sign-in
-// Goes up with every change of credentials: connections kept for reuse
-// (ReadFile) are not reused across one.
+// Bumped on every credential change: kept connections (ReadFile) aren't reused
+// across one.
 std::atomic<unsigned> g_credentials_generation{0};
 
 bool CredentialsFor(const std::string& server, Credentials& out) {
@@ -97,20 +94,17 @@ bool CredentialsFor(const std::string& server, Credentials& out) {
   return true;
 }
 
-// The NT status of the last failure, out of its message ("Session setup
-// failed with (0xc000006d) STATUS_LOGON_FAILURE"); 0 when it has none.
-// Not smb2_get_nterror(): libsmb2 6.2 leaves it out of the symbols a shared
-// libsmb2 exports (lib/libsmb2.syms), so it links only against a static
-// one, as on the console, and not against a distribution's.
+// The NT status from the last error message ("... (0xc000006d)
+// STATUS_LOGON_FAILURE"); 0 when none. Not smb2_get_nterror(): a shared libsmb2
+// 6.2 doesn't export it.
 uint32_t NtStatusOf(smb2_context* ctx) {
   const char* message = smb2_get_error(ctx);
   const char* at = message ? std::strstr(message, "(0x") : nullptr;
   return at ? (uint32_t)std::strtoul(at + 3, nullptr, 16) : 0;
 }
 
-// Whether the server turned the sign-in down (as opposed to not answering,
-// or failing otherwise): by the status in the message, or failing that its
-// name there, or the errno libsmb2 made of it ('rc').
+// Whether the server refused the sign-in (rather than not answering or failing
+// otherwise): by the status or its name in the message, or the errno 'rc'.
 bool Refused(smb2_context* ctx, int rc) {
   switch (NtStatusOf(ctx)) {
   case SMB2_STATUS_ACCESS_DENIED:
@@ -132,11 +126,9 @@ bool Refused(smb2_context* ctx, int rc) {
   return rc == -EACCES;
 }
 
-// Signs in to 'share' with the credentials set for 'server', or else as a
-// guest: an empty user with an empty password, or with none at all
-// (servers differ in which of the two they take for a guest; websrv tries
-// both too). Returns the connected context, or null with 'error' set; a
-// refusal is kNeedsSignIn or kSignInRefused, which signing in may fix.
+// Signs in to 'share' with the credentials set for 'server', or as a guest:
+// empty user and empty password, or none at all (servers differ). Returns the
+// context, or null with 'error'; a refusal is kNeedsSignIn or kSignInRefused.
 smb2_context* SignIn(const std::string& server, const std::string& share, std::string& error) {
   Credentials credentials;
   const bool signed_in = CredentialsFor(server, credentials) && !credentials.user.empty();
@@ -148,11 +140,10 @@ smb2_context* SignIn(const std::string& server, const std::string& share, std::s
     if (it != g_guest_form.end())
       first = it->second;
   }
-  // The forms to try, in order: the one sign-in, or the two guest ones
-  // (the one that worked last time first). A form that fails for another
-  // reason than being turned down (a connection dropped, a server slow to
-  // answer the first time) is tried once more: a failure of that kind must
-  // not look like a share that wants a password, nor hide one that does.
+  // The forms to try: the one sign-in, or the two guest ones (last successful
+  // first). A form failing for a reason other than refusal (a dropped
+  // connection, a slow first answer) gets one retry, so such a failure neither
+  // looks like nor hides a share that wants a password.
   std::vector<int> forms = signed_in ? std::vector<int>{0}
                                      : std::vector<int>{first, 1 - first};
   std::map<int, bool> turned_down_as; // form -> how its last try ended
@@ -198,8 +189,7 @@ smb2_context* SignIn(const std::string& server, const std::string& share, std::s
     const bool retried = std::count(forms.begin(), forms.begin() + attempt, form) > 0;
     if (!turned_down && !retried)
       forms.insert(forms.begin() + attempt + 1, form);
-    // Each attempt in the log: what a server takes and what it does not
-    // differs from one to the next.
+    // Each attempt is logged: what servers accept varies.
     std::fprintf(stderr, "smb: %s/%s as %s: %s (status 0x%08x, rc %d%s)\n", server.c_str(),
                  share.c_str(),
                  signed_in ? ("'" + credentials.user + "'").c_str()
@@ -207,8 +197,7 @@ smb2_context* SignIn(const std::string& server, const std::string& share, std::s
                  smb2_get_error(ctx), NtStatusOf(ctx), rc, turned_down ? ", refused" : "");
     smb2_destroy_context(ctx);
   }
-  // Turned down every way it was tried: signing in may help. Otherwise
-  // what went wrong, as it is.
+  // Refused every way tried: signing in may help. Otherwise the error as is.
   bool refused = !turned_down_as.empty();
   for (const auto& tried : turned_down_as)
     refused = refused && tried.second;
@@ -252,8 +241,8 @@ namespace {
 
 constexpr const char* kService = "_smb._tcp.local";
 
-// What the answers said, gathered over the whole wait: an announcement may
-// come in pieces (the PTR in one packet, its SRV and A in others).
+// Gathered over the whole wait: an announcement may come in pieces (PTR, SRV
+// and A in separate packets).
 struct Heard {
   std::chrono::steady_clock::time_point until;
   std::vector<std::string> instances;                         // PTR targets
@@ -293,9 +282,8 @@ void OnAnswer(void* cookie, int status, const rr_entry* entries) {
   }
 }
 
-// "NAS._smb._tcp.local" -> "NAS". (Service names are DNS labels that may
-// hold dots of their own, escaped; they are rare enough to be shown as
-// they come.)
+// "NAS._smb._tcp.local" -> "NAS". Escaped dots in instance names are rare
+// enough to show as they come.
 std::string InstanceName(const std::string& instance) {
   const std::string suffix = std::string(".") + kService;
   if (instance.size() > suffix.size() &&
@@ -321,8 +309,8 @@ bool DiscoverServers(int wait_ms, std::vector<Server>& out, std::string& error) 
   Heard heard;
   heard.until = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
   const char* names[] = {kService};
-  // Asked again every second: a server that missed the first query (a
-  // packet lost on Wi-Fi) still gets to answer within the wait.
+  // Asked every second, so a server that missed the first query (Wi-Fi loss)
+  // still answers in time.
   rc = mdns_listen(ctx, names, 1, RR_PTR, 1, StopListening, OnAnswer, &heard);
   mdns_destroy(ctx);
   if (rc < 0) {
@@ -344,7 +332,7 @@ bool DiscoverServers(int wait_ms, std::vector<Server>& out, std::string& error) 
     while (!s.host.empty() && s.host.back() == '.')
       s.host.pop_back();
     s.address = a->second + ":" + std::to_string(srv->second.second ? srv->second.second : 445);
-    // One server may announce itself more than once (an interface each).
+    // A server may announce itself once per interface.
     const bool known = std::any_of(out.begin(), out.end(),
                                    [&](const Server& o) { return o.host == s.host; });
     if (!known) {
@@ -405,8 +393,8 @@ void OnShares(smb2_context* ctx, int status, void* data, void* cookie) {
     const char* name = info.netname.utf8;
     if (!name || !*name)
       continue;
-    // The type's low byte: 0 is a disk; printers, devices and IPC$ are
-    // not for browsing, and neither are hidden shares (ADMIN$, C$).
+    // Low type byte 0 is a disk; printers, devices, IPC$ and hidden shares
+    // (ADMIN$, C$) are not for browsing.
     if ((info.type & 0xff) != 0 || (info.type & SHARE_TYPE_HIDDEN) ||
         name[std::strlen(name) - 1] == '$')
       continue;
@@ -429,8 +417,8 @@ bool ListShares(const std::string& server, std::vector<std::string>& out, std::s
     smb2_destroy_context(ctx);
     return false;
   }
-  // 6.2 has only the asynchronous call: serve the context until it is
-  // answered, giving up when the request is or the server is silent.
+  // 6.2 has only the async call: serve the context until answered, cancelled,
+  // or the server goes silent.
   const auto deadline =
     std::chrono::steady_clock::now() + std::chrono::seconds(kTimeoutSeconds);
   while (!state.done) {
@@ -571,9 +559,9 @@ void Client::CloseFile() {
 
 namespace {
 
-// A folder of pictures is a file each, so a thread keeps its connection to
-// the share it read from last: one sign-in for the folder, not one a cover.
-// (Not across a change of credentials: see g_credentials_generation.)
+// A folder of pictures is a file each, so each thread keeps its last share
+// connection: one sign-in per folder, not per cover. Not across a credential
+// change (g_credentials_generation).
 struct Cached {
   std::string key;
   std::unique_ptr<Client> client;
@@ -620,8 +608,8 @@ bool ReadFile(const std::string& uri, size_t max_bytes, std::string& body, std::
   const std::string key = Lower(parts.server) + "/" + Lower(parts.share) + "#" +
                           std::to_string(g_credentials_generation.load());
 
-  // The kept connection first; if it has gone stale (the server closed it
-  // while the thread was idle), once more on a new one.
+  // The kept connection first; if stale (closed while idle), once more on a new
+  // one.
   for (int attempt = 0; attempt < 2; attempt++) {
     const bool reused = cached.client && cached.key == key;
     if (!reused) {
@@ -649,8 +637,8 @@ bool ReadFile(const std::string& uri, size_t max_bytes, std::string& body, std::
 
 namespace {
 
-// One open file, as libmpv sees it. mpv reads from its demuxer thread and
-// may call cancel() from another, so that is all that crosses threads.
+// One open file for libmpv. mpv reads from its demuxer thread and may call
+// cancel() from another; only that crosses threads.
 struct MpvFile {
   Client client;
   uint64_t pos = 0;

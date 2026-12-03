@@ -23,10 +23,9 @@ public:
 	// The viewport should be updated whenever the window size changes.
 	void SetViewport(int viewport_width, int viewport_height, int viewport_offset_x = 0, int viewport_offset_y = 0);
 
-	// jtplay: the size of the backbuffer, when it is larger than the viewport
-	// the document is laid out and drawn in (a 4K screen for a 1080p
-	// document): EndFrame() scales the drawn document up to it. 0: the
-	// viewport's.
+	// jtplay: the backbuffer size, when larger than the viewport the document is
+	// laid out in (a 4K screen for a 1080p document): EndFrame() scales the
+	// document up to it. 0: the viewport's.
 	void SetOutputSize(int width, int height);
 
 	// Sets up OpenGL states for taking rendering commands from RmlUi.
@@ -87,10 +86,9 @@ public:
 	const Rml::Matrix4f& GetTransform() const;
 	void ResetProgram();
 
-	// jtplay (from tvhp): adds mipmaps to a texture from GenerateTexture(),
-	// so that an image drawn much smaller than its pixel size (a cover in a
-	// grid tile, a photo's thumbnail) is filtered smoothly instead of
-	// skipping most of its pixels.
+	// jtplay (from tvhp): adds mipmaps to a texture from GenerateTexture(), so an
+	// image drawn much smaller than its size (a cover in a tile, a thumbnail)
+	// filters smoothly.
 	void GenerateMipmaps(Rml::TextureHandle texture_handle);
 
 private:

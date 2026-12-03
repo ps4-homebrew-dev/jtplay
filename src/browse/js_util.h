@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Small helpers for talking to QuickJS, shared by the files that make up
-// the plugin host. Internal to src/browse/js_*.cpp.
+// QuickJS helpers shared by src/browse/js_*.cpp.
 //
-// Only the QuickJS API that every fork has is used here and in those files
-// (Bellard's releases, quickjs-ng, the console SDK's port): where two of
-// them disagree on a function, it is avoided or duck-typed around.
+// Only API that every fork has is used (Bellard's releases, quickjs-ng, the
+// console SDK's port): where they disagree, it is avoided or duck-typed around.
 #ifndef BROWSE_JS_UTIL_H
 #define BROWSE_JS_UTIL_H
 
@@ -83,9 +81,8 @@ inline JSValue ThrowError(JSContext* ctx, const std::string& message) {
   return JS_Throw(ctx, error);
 }
 
-// Takes the pending exception and renders it as one line. Errors carry
-// the script location in their stack, so the first stack frame is worth
-// keeping: "SyntaxError: unexpected token (sr.js:12)".
+// Takes the pending exception as one line. The first stack frame gives the
+// script location: "SyntaxError: unexpected token (sr.js:12)".
 inline std::string TakeException(JSContext* ctx) {
   Ref e(ctx, JS_GetException(ctx));
   std::string msg = ToStdString(ctx, e.get());
@@ -107,9 +104,8 @@ inline std::string TakeException(JSContext* ctx) {
 
 // Field readers; all tolerate a missing field ('obj' is the object).
 
-// A string field. Numbers are convenient for ids, so they count; anything
-// else (objects, booleans, null, undefined) is treated as absent rather
-// than stringified.
+// A string field. Numbers count, being handy as ids; anything else (objects,
+// booleans, null, undefined) is absent rather than stringified.
 inline std::string FieldString(JSContext* ctx, JSValue obj, const char* key,
                                const std::string& fallback = {}) {
   Ref v(ctx, JS_GetPropertyStr(ctx, obj, key));
@@ -144,7 +140,6 @@ inline bool FieldBool(JSContext* ctx, JSValue obj, const char* key, bool fallbac
   return JS_IsBool(v.get()) ? JS_ToBool(ctx, v.get()) != 0 : fallback;
 }
 
-// Whether 'obj' has a function called 'key'.
 inline bool HasFunction(JSContext* ctx, JSValue obj, const char* key) {
   Ref v(ctx, JS_GetPropertyStr(ctx, obj, key));
   if (JS_IsException(v.get())) {
@@ -169,9 +164,9 @@ inline bool ArrayLength(JSContext* ctx, JSValue v, int64_t& out) {
   return out >= 0;
 }
 
-// Calls 'visit(name, value)' for every own enumerable string-keyed property
-// of 'obj'; 'value' is borrowed. False (exception pending) if enumeration or
-// a getter threw.
+// Calls 'visit(name, value)' for every own enumerable string-keyed property of
+// 'obj'; 'value' is borrowed. False (exception pending) if enumeration or a
+// getter threw.
 template <typename Visit>
 bool ForEachProperty(JSContext* ctx, JSValue obj, Visit&& visit) {
   JSPropertyEnum* props = nullptr;

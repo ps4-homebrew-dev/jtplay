@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // browse::Source / browse::Provider for SMB servers (Samba, a NAS, a Mac),
-// found on the network by mDNS and read as a guest through libsmb2
-// (smb/smb.h). Nothing to configure: a server that announces itself shows
-// up among the network servers, its shares as its top folders.
+// found by mDNS and read through libsmb2 (smb/smb.h). A server that announces
+// itself shows up among the network servers, its shares as its top folders.
 #ifndef BROWSE_SMB_SOURCE_H
 #define BROWSE_SMB_SOURCE_H
 

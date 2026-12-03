@@ -97,9 +97,9 @@ void Library::Load(const std::string& path) {
   places_.clear();
   views_.clear();
 
-  // A library that does not parse (cut short by a full disk or a power
-  // cut) is not taken for an empty one, which the next save would make
-  // permanent: the copy from the last start is used instead.
+  // A library that doesn't parse (cut short by a full disk or power loss) is
+  // not taken as empty, which the next save would make permanent: the copy from
+  // the last start is used instead.
   XMLDocument doc;
   std::string text;
   bool restored = false;
@@ -210,9 +210,8 @@ void Library::Save() {
     if (!dirty_ || path_.empty())
       return;
     path = path_;
-    // A copy, taken under the lock; put into words outside it, so whoever
-    // asks the library something meanwhile (the main thread, drawing rows)
-    // waits for the copy only, not for the XML.
+    // Copied under the lock and serialized outside it, so readers wait only for
+    // the copy.
     copy.favorites_ = favorites_;
     copy.folders_ = folders_;
     copy.recent_folders_ = recent_folders_;
@@ -227,9 +226,9 @@ void Library::Save() {
   }
   text = copy.Serialize();
 
-  // Whole or not at all (tinyxml2's SaveFile does not check its writes: on
-  // a full disk it left a cut-off library, which then replaced the good
-  // one). On failure it is dirty again and the next save tries again.
+  // All or nothing: tinyxml2's SaveFile doesn't check its writes and left a
+  // cut-off library on a full disk. On failure it stays dirty and the next save
+  // retries.
   if (!util::WriteFileAtomic(path, text)) {
     std::fprintf(stderr, "Cannot write %s (disk full?)\n", path.c_str());
     std::lock_guard<std::mutex> lock(mutex_);
@@ -386,9 +385,8 @@ bool Library::HasFolder(const std::string& id) const {
   return false;
 }
 
-// Whether folder 'id' is 'ancestor' or inside it, however deep. (A chain
-// longer than there are folders is a circle: inside, so it is not made
-// worse.)
+// Whether folder 'id' is 'ancestor' or inside it. A chain longer than there are
+// folders is a cycle: counted as inside, so it can't get worse.
 bool Library::Inside(std::string id, const std::string& ancestor) const {
   for (size_t steps = 0; !id.empty(); steps++) {
     if (id == ancestor || steps > folders_.size())
@@ -748,9 +746,8 @@ void Library::RememberSource(const KnownSource& source) {
   s.image.clear();
   sources_.push_back(std::move(s));
   if (sources_.size() > kMaxSources) {
-    // The one opened least (and longest ago) makes way; not the one just
-    // found, which has had no chance to be opened yet and would otherwise
-    // always be the least.
+    // The least opened (and longest ago) makes way, but not the one just found,
+    // which would otherwise always lose.
     auto least = std::min_element(sources_.begin(), sources_.end() - 1,
       [](const KnownSource& a, const KnownSource& b) {
         return a.uses != b.uses ? a.uses < b.uses : a.used < b.used;
@@ -1139,9 +1136,8 @@ bool FavoriteFolderFromEntryId(const std::string& entry_id, std::string& folder)
 
 bool LibrarySource::Browse(const std::string& id, browse::Listing& out,
                            std::string& error) {
-  // Favorites: the folders in the one asked for (the top, or one made to
-  // sort them into), in the order they were made, then its favorites, the
-  // last added first.
+  // Favorites: the subfolders of the folder asked for, in the order made, then
+  // its favorites, newest first.
   std::string folder;
   if (kind_ == Kind::Favorites && (id.empty() || FavoriteFolderFromEntryId(id, folder))) {
     if (!folder.empty()) {
@@ -1175,9 +1171,8 @@ bool LibrarySource::Browse(const std::string& id, browse::Listing& out,
   }
 
   if (id.empty()) {
-    // The root: the stored refs, under ids that remember their source.
-    // The progress and the source name are the app's to show (it looks
-    // both up by the decoded id), so the entries go out as stored.
+    // The root: stored refs, under ids that remember their source. The app
+    // looks up progress and source names by the decoded id.
     auto add = [&out](const Ref& ref) {
       browse::Entry e = ref.entry;
       e.id = EncodeId(ref.source_key, ref.entry.id);
@@ -1295,9 +1290,9 @@ bool LibrarySource::SearchPage(const std::string& folder_id, const std::string& 
   return true;
 }
 
-// The library first (what was played, pinned or left unfinished, by name:
-// quick, and most likely what is meant), then every source that can
-// search, most used first. A source that fails is left out, not the lot.
+// The library first (by name: quick and most likely what is meant), then every
+// source that can search, most used first. A failing source is left out, not
+// the lot.
 bool LibrarySource::SearchEverything(const std::string& query, browse::Listing& out,
                                      std::string& error) {
   const std::string needle = Lower(query);
@@ -1357,12 +1352,9 @@ std::vector<Ref> LibrarySource::FavoritesBelow(const std::string& folder) const 
   return out;
 }
 
-// What is in a folder of favorites (and the folders in it): the favorites
-// by name, as SearchEverything has the library, then each source or folder
-// that is a favorite there searched from where it was saved; one whose
-// source cannot search from there, from its top instead (a folder of
-// sources means those sources). Saved searches are left out: a query, not
-// a place to search.
+// A favorites folder: its favorites by name, then each favorite source or
+// folder searched from where it was saved (from its top if it can't search
+// there). Saved searches are skipped: a query, not a place.
 bool LibrarySource::SearchFavorites(const std::string& folder, const std::string& query,
                                     browse::Listing& out, std::string& error) {
   const std::string needle = Lower(query);
@@ -1404,9 +1396,8 @@ bool LibrarySource::SearchFavorites(const std::string& folder, const std::string
   return true;
 }
 
-// All at once, each on a thread of its own: a search is mostly waiting for
-// a server, and the slowest should not add up with the others. They are
-// given up on together, as the search they belong to is.
+// All at once, a thread each: a search mostly waits for a server, so the slow
+// ones shouldn't add up. Cancelled together with their search.
 bool LibrarySource::SearchTargets(const std::vector<Target>& targets, const std::string& query,
                                   std::set<std::string>& seen, browse::Listing& out,
                                   std::string& failures, std::string& error) {

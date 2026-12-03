@@ -22,8 +22,8 @@ namespace net {
   namespace {
 
     constexpr long kConnectTimeoutMs = 10000;
-    // PerformAll(): transfers under way at once, in all and to one host. A
-    // console's network stack, and a server's patience, have limits.
+    // PerformAll(): parallel transfers, in all and per host. A console's
+    // network stack and a server's patience have limits.
     constexpr int kMaxParallel = 8;
     constexpr int kMaxParallelPerHost = 6;
 
@@ -35,10 +35,9 @@ namespace net {
     };
 
     // Stall detection: curl reports progress about once a second even when
-    // nothing moves, so the transfer is aborted once the byte counters
-    // have stood still for longer than the limit. Waiting for the server
-    // to start answering counts as a stall too, which is the point: a dead
-    // server and a dead link look the same from here.
+    // nothing moves, so the transfer aborts once the byte counters stand still
+    // past the limit. Waiting for the first answer counts too: a dead server
+    // and a dead link look the same.
     struct Progress {
       using Clock = std::chrono::steady_clock;
       long stall_ms = 0;
@@ -53,7 +52,7 @@ namespace net {
       (void)dltotal;
       (void)ultotal;
       Progress* p = static_cast<Progress*>(userdata);
-      // Whoever asked has stopped waiting (net/cancel.h): so do we.
+      // The caller stopped waiting (net/cancel.h): so do we.
       if (Cancelled()) {
         p->cancelled = true;
         return 1;
@@ -95,8 +94,7 @@ namespace net {
       while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
         line.pop_back();
 
-      // A new status line means a redirect; the headers seen so far belong
-      // to the response we are not returning.
+      // A new status line means a redirect: drop the headers seen so far.
       if (line.compare(0, 5, "HTTP/") == 0) {
         headers->clear();
         return n;
@@ -122,8 +120,8 @@ namespace net {
 
     std::once_flag g_curl_init;
 
-    // Certificates are judged by the servers' clock (net/clock.h): by a
-    // console clock days off, valid ones look expired or not valid yet.
+    // Certificates are judged by the servers' clock (net/clock.h): with a
+    // console clock days off, valid ones look expired or not yet valid.
     CURLcode OnSslContext(CURL*, void* ssl_ctx, void*) {
       const int64_t skew = netclock::skew.load();
       if (skew < -netclock::kToleranceSec || skew > netclock::kToleranceSec)
@@ -136,18 +134,15 @@ namespace net {
       return url.size() > 8 && ::strncasecmp(url.c_str(), "https://", 8) == 0;
     }
 
-    // Goes by a response's Date header, when there is one. Returns whether
-    // that changed the clock.
+    // Adjusts the clock by a response's Date header, if any. Returns whether
+    // the clock changed.
     //
-    // Not from a cache's response (a CDN's, a proxy's): which time its Date
-    // is depends on the cache. Some keep the origin's, of when the copy was
-    // made (weeks ago, for an image), others put the time now; either way
-    // Age, how long the copy has been kept, cannot be added or subtracted
-    // safely. A response with an Age is passed over. Without one, a Date far
-    // in the past may still be a cache that does not say so, so a clock found
-    // ahead of the servers' is believed only from a request made just to ask
-    // (LearnServerTime, which asks past any cache). A clock found behind
-    // theirs, the usual case on an offline console, cannot be a cache's doing.
+    // Responses with an Age header come from a cache, whose Date may be the
+    // origin's (weeks old for an image) or now: skipped. A Date far in the past
+    // may still be an unmarked cache, so a clock ahead of the servers' is
+    // believed only from a request made to ask (LearnServerTime, which bypasses
+    // caches). A clock behind, the usual case on an offline console, can't be a
+    // cache's doing.
     bool LearnSkew(const std::map<std::string, std::string>& headers, bool asked = false) {
       const auto date = headers.find("date");
       if (date == headers.end())
@@ -189,10 +184,9 @@ namespace net {
       ::curl_easy_cleanup(curl_);
   }
 
-  // A certificate turned down only for its dates may be the console's
-  // clock's fault, not the server's. If the server's own Date header (read
-  // without checking the certificate: it is used for nothing else) says the
-  // clock is off, the request is tried again by the server's time.
+  // A certificate refused only for its dates may be the console clock's fault.
+  // If the server's Date header (read without checking the certificate, and
+  // used for nothing else) says the clock is off, retry by the server's time.
   bool HttpClient::Perform(const Request& req, Response& res,
                            std::string& error) {
     bool dates = false;
@@ -213,7 +207,7 @@ namespace net {
     ::curl_easy_setopt(curl_, CURLOPT_HEADERFUNCTION, WriteHeader);
     ::curl_easy_setopt(curl_, CURLOPT_HEADERDATA, &headers);
     ::curl_easy_setopt(curl_, CURLOPT_USERAGENT, "jtplay");
-    // Past any cache: its Date would be of when the cache got it.
+    // Bypass caches: their Date is when they got the copy.
     struct curl_slist* fresh = ::curl_slist_append(nullptr, "Cache-Control: no-cache");
     ::curl_easy_setopt(curl_, CURLOPT_HTTPHEADER, fresh);
     ::curl_easy_setopt(curl_, CURLOPT_SSL_VERIFYPEER, 0L);
@@ -229,7 +223,6 @@ namespace net {
     return LearnSkew(headers, true);
   }
 
-  // What one transfer needs to stay alive while libcurl runs it.
   struct HttpClient::Transfer {
     Sink sink;
     Progress progress;
@@ -268,14 +261,13 @@ namespace net {
     ::curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, OnProgress);
     ::curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &t.progress);
     ::curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-    // The worker thread must not be hit by libcurl's signal-based timeouts.
+    // libcurl's signal-based timeouts must not hit the worker thread.
     ::curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
 
-    // A client lives as long as the process (or its plugin), and the
-    // network under it can change in that time: a new DHCP lease, a Wi-Fi
-    // reconnect, a NAT entry that timed out overnight. Neither a name
-    // lookup nor an idle connection is trusted for long, whatever this
-    // libcurl's defaults are.
+    // A client lives as long as the process (or plugin), and the network can
+    // change meanwhile: a new DHCP lease, a Wi-Fi reconnect, a NAT entry gone
+    // stale overnight. Neither DNS answers nor idle connections are trusted for
+    // long.
     ::curl_easy_setopt(curl, CURLOPT_DNS_CACHE_TIMEOUT, 60L);
 #if LIBCURL_VERSION_NUM >= 0x074100
     ::curl_easy_setopt(curl, CURLOPT_MAXAGE_CONN, 30L); // idle seconds
@@ -284,11 +276,11 @@ namespace net {
     ::curl_easy_setopt(curl, CURLOPT_MAXLIFETIME_CONN, 300L);
 #endif
 
-    // OpenSSL only; others say CURLE_NOT_BUILT_IN and check by the console.
+    // OpenSSL only; others return CURLE_NOT_BUILT_IN and check by the console's
+    // clock.
     ::curl_easy_setopt(curl, CURLOPT_SSL_CTX_FUNCTION, OnSslContext);
 
-    // Neither a plugin nor an <img src> has any business opening file:// or
-    // scp:// URLs.
+    // Plugins and <img src> have no business opening file:// or scp://.
 #if LIBCURL_VERSION_NUM >= 0x075500
     ::curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
     ::curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
@@ -297,8 +289,8 @@ namespace net {
     ::curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
 #endif
 
-    // Builds without a baked-in CA bundle (the PS5 toolchain among them)
-    // need to be told where the certificates live.
+    // Builds without a baked-in CA bundle (the PS5 toolchain among them) need
+    // to be told where the certificates are.
     for (const char* name : {"SSL_CERT_FILE", "CURL_CA_BUNDLE"}) {
       if (const char* path = ::getenv(name)) {
         if (*path) {
@@ -380,9 +372,8 @@ namespace net {
     return Finish(curl_, code, req, transfer, res, error, dates);
   }
 
-  // Several requests at once, on libcurl's multi interface: the waiting is
-  // shared, so twenty small lookups cost about as long as the slowest one
-  // rather than the sum of them all.
+  // Several requests at once on libcurl's multi interface: twenty small lookups
+  // take about as long as the slowest, not the sum.
   std::vector<HttpClient::Result> HttpClient::PerformAll(const std::vector<Request>& requests) {
     std::vector<Result> results(requests.size());
     if (requests.empty())
@@ -439,8 +430,8 @@ namespace net {
         jobs[i].transfer.reset();
       }
 
-      // Each transfer's progress callback notices a cancel within about a
-      // second; this is for the ones still waiting for a connection.
+      // Progress callbacks notice a cancel within about a second; this covers
+      // the transfers still connecting.
       if (Cancelled())
         break;
       if (running) {
@@ -464,10 +455,9 @@ namespace net {
       }
     }
 
-    // Certificates turned down for their dates: the console's clock may be
-    // what is wrong (see Perform), so those go once more, one at a time.
-    // The server's time is asked for once: the clock it sets is the one
-    // every retry goes by.
+    // Certificates refused for their dates may be the console clock's fault
+    // (see Perform): those are retried one at a time. The server's time is
+    // asked once and every retry goes by it.
     bool asked = false;
     for (size_t i = 0; i < jobs.size(); i++) {
       if (results[i].ok || !jobs[i].dates || Cancelled())
@@ -489,7 +479,7 @@ std::map<std::string, HeaderList> g_prefix_headers;
 } // namespace
 
 void SetPrefixHeaders(const std::string& prefix, HeaderList headers) {
-  // "https://host/" at the least: a rule is for one site, never for all.
+  // At least "https://host/": a rule is for one site, never all.
   const size_t scheme = prefix.find("://");
   if (scheme == std::string::npos || prefix.find('/', scheme + 3) == std::string::npos ||
       prefix.find('/', scheme + 3) == scheme + 3)

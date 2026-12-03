@@ -23,15 +23,15 @@ namespace {
 
 using namespace js;
 
-// Script time per call; waiting on the network does not count (see
-// ExtendDeadline()), so this only has to catch a runaway loop.
+// Script time per call; network waits don't count (see ExtendDeadline()), so
+// this only catches runaway loops.
 constexpr int kCallTimeoutMs = 10000;
 // A plugin's storage is for ids, tokens and choices, not for data.
 constexpr size_t kStorageMaxBytes = 1u << 20;
 // xml.parse(): deeper than any feed or manifest, shallow enough for the
 // worker thread's stack.
 constexpr int kXmlMaxDepth = 200;
-// Promise jobs run for one call before it is called a loop.
+// Promise jobs run for one call before it counts as a loop.
 constexpr int kMaxPendingJobs = 100000;
 
 std::string BaseName(const std::string& path) {
@@ -43,19 +43,16 @@ JsPlugin* PluginFor(JSContext* ctx) {
   return static_cast<JsPlugin*>(JS_GetContextOpaque(ctx));
 }
 
-// True for anything that looks like a promise.
 bool IsThenable(JSContext* ctx, JSValue v) {
   return JS_IsObject(v) && HasFunction(ctx, v, "then");
 }
 
-// An error value as the app shows it: what went wrong, in the thrower's
-// words. A plain Error is a plugin saying so on purpose ("not available
-// from here"), and its message is all of it; any other kind (TypeError,
-// ReferenceError, ...) is a bug in the script and keeps its name.
+// An error as the app shows it. A plain Error is a plugin saying so on purpose
+// ("not available from here"): its message is all of it. Any other kind
+// (TypeError, ...) is a script bug and keeps its name.
 //
-// 'where' (if given) gets the place it was thrown from, for the log: the
-// first stack frame that is in the plugin's own script rather than in the
-// host's prelude or a native function.
+// 'where', if given, gets the throw site for the log: the first stack frame in
+// the plugin's own script, not the prelude or a native.
 std::string DescribeError(JSContext* ctx, JSValue e, std::string* where = nullptr) {
   std::string msg;
   if (JS_IsObject(e)) {
@@ -99,8 +96,8 @@ JSValue ConsoleWrite(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, 
   for (int i = 0; i < argc; i++) {
     if (i)
       line += ' ';
-    // Objects as JSON: "[object Object]" tells a plugin author nothing.
-    // (Errors, told by their stack, say more as they print themselves.)
+    // Objects as JSON: "[object Object]" tells a plugin author nothing. Errors
+    // print their stack, which says more.
     if (JS_IsObject(argv[i]) && !JS_IsFunction(ctx, argv[i]) &&
         FieldString(ctx, argv[i], "stack", "\x01") == "\x01") {
       Ref json(ctx, JS_JSONStringify(ctx, argv[i], JS_UNDEFINED, JS_UNDEFINED));
@@ -179,8 +176,8 @@ JSValue SettingsRevision(JSContext* ctx, JSValue, int, JSValue*) {
 
 // --- xml -------------------------------------------------------------------
 
-// One element as { name, attrs, children, text }. JS_EXCEPTION when the
-// runtime ran out of memory, or the document out of reasonable depth.
+// One element as { name, attrs, children, text }. JS_EXCEPTION when out of
+// memory or past a reasonable depth.
 JSValue XmlElement(JSContext* ctx, const tinyxml2::XMLElement* element, int depth) {
   if (depth > kXmlMaxDepth)
     return ThrowError(ctx, "xml: nested too deeply");
@@ -235,8 +232,8 @@ JSValue XmlParse(JSContext* ctx, JSValue, int argc, JSValue* argv) {
   return XmlElement(ctx, root, 0);
 }
 
-// What the prelude builds the script's globals from; it removes the object
-// again, so a plugin never sees it.
+// What the prelude builds the globals from; it removes the object again, so the
+// plugin never sees it.
 void InstallNatives(JSContext* ctx, JSValue global, const JsEnvironment& env) {
   JSValue native = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, native, "storageLoad",
@@ -261,7 +258,7 @@ void InstallNatives(JSContext* ctx, JSValue global, const JsEnvironment& env) {
 
 int JsPlugin::InterruptHandler(JSRuntime*, void* opaque) {
   JsPlugin* self = static_cast<JsPlugin*>(opaque);
-  // Nobody is waiting for the answer any more.
+  // Nobody waits for the answer any more.
   if (net::Cancelled())
     return 1;
   if (!self->armed_)
@@ -334,7 +331,7 @@ std::string JsPlugin::CallError() {
   if (timed_out_)
     return "the plugin took too long (its script ran for more than " +
            std::to_string(kCallTimeoutMs / 1000) + " s)";
-  // Where it happened is for whoever wrote the script, not for the screen.
+  // Where it happened is for the script's author, not the screen.
   if (!where.empty())
     Log(JsLogLevel::Error, error + " (" + where + ")");
   return error;
@@ -396,9 +393,9 @@ JsPlugin::JsPlugin(const std::string& path, std::shared_ptr<const JsEnvironment>
     return;
   }
 
-  // The script body is wrapped in a function so a plugin can 'return' its
-  // provider object, the way a CommonJS module does. The prologue has no
-  // newline in it, so reported line numbers still match the file.
+  // The script body is wrapped in a function so it can 'return' its provider
+  // object, like a CommonJS module. The prologue has no newline, so line
+  // numbers still match the file.
   const std::string wrapped = "(function(){" + source + "\n})();";
   JSValue result = JS_UNDEFINED;
   if (!Evaluate(wrapped, name_.c_str(), result, load_error_))
@@ -446,8 +443,8 @@ JsPlugin::~JsPlugin() {
 //   { key, label, about, options: ["a", { value: "b", label: "B" }], default }
 // or, for a line of text,
 //   { key, label, about, type: "text", secret: true, default }
-// Anything malformed is left out with a warning rather than failing the
-// plugin: a setting is a nicety, the plugin is not.
+// Malformed ones are skipped with a warning: a setting is a nicety, the
+// plugin is not.
 void JsPlugin::ReadSettings() {
   Ref list(ctx, JS_GetPropertyStr(ctx, provider, "settings"));
   int64_t n = 0;
@@ -528,8 +525,8 @@ bool JsPlugin::Call(JSValue object, const char* function, int argc, JSValue* arg
     return false;
   }
 
-  // The script is called from whichever worker thread needs it: tell
-  // QuickJS where this one's stack starts, then arm the watchdog.
+  // Called from whichever worker needs it: tell QuickJS where this thread's
+  // stack starts, then arm the watchdog.
   JS_UpdateStackTop(rt);
   FreeReleased();
   deadline_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kCallTimeoutMs);
@@ -557,10 +554,9 @@ bool JsPlugin::Call(JSValue object, const char* function, int argc, JSValue* arg
   return true;
 }
 
-// An async function hands back a promise. There is no event loop to resolve
-// it on, but nothing a plugin can wait for needs one: http is synchronous,
-// so by the time the function has returned, running the job queue dry is
-// all that is left to do.
+// An async function returns a promise. There is no event loop, and none is
+// needed: http is synchronous, so once the function returns, running the job
+// queue dry is all that is left.
 bool JsPlugin::Settle(JSValue& value, const char* function, std::string& error) {
   Ref box(ctx, JS_NewObject(ctx));
   {

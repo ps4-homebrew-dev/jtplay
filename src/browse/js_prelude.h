@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The part of the plugin host that is written in JavaScript: evaluated in
-// every plugin's runtime after the natives are installed and before the
-// plugin's own script (see JsPlugin). It turns the few natives handed over
-// in '__native' into the globals docs/plugins.md describes, and returns the
-// helper the host waits for promises with.
+// The JavaScript part of the plugin host, run in every plugin's runtime after
+// the natives are installed and before the plugin's script (see JsPlugin). It
+// turns the natives in '__native' into the globals docs/plugins.md describes,
+// and returns the promise helper the host uses.
 //
 // Kept to what every QuickJS understands (ES2020, no modules, no Intl).
 #ifndef BROWSE_JS_PRELUDE_H
@@ -113,9 +112,9 @@ function stripTags(s) {
         .replace(/<[^>]*>/g, " ");
 }
 
-// Markup of any kind -> the text a person would read: no CDATA wrapper, no
-// tags, entities decoded (also where HTML was escaped into the text, as
-// feeds do), whitespace tidied. Paragraph breaks survive as single newlines.
+// Markup -> the text a person would read: no CDATA wrapper, no tags, entities
+// decoded (also HTML escaped into the text, as feeds do), whitespace tidied.
+// Paragraph breaks become single newlines.
 function text(s) {
     let t = String(s == null ? "" : s).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
     t = decodeEntities(stripTags(t));
@@ -125,14 +124,12 @@ function text(s) {
         .replace(/\n{2,}/g, "\n").trim();
 }
 
-// At most 'n' characters, cut at a word where there is one, with an
-// ellipsis to say so.
+// At most 'n' characters, cut at a word where possible, with an ellipsis.
 function clip(s, n) {
     s = String(s == null ? "" : s);
     if (s.length <= n)
         return s;
     const cut = s.slice(0, Math.max(1, n - 1));
-    // Ends on a whole word already, or goes back to the last one that does.
     const space = /\s/.test(s[cut.length]) ? cut.length : cut.lastIndexOf(" ");
     return (space > n * 0.6 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?-]+$/, "") + "…";
 }
@@ -214,9 +211,9 @@ function duration(s) {
     return Math.round(s.split(":").reduce((total, part) => total * 60 + Number(part), 0));
 }
 
-// Results worth keeping for a while: listings are browsed back and forth.
-// Bounded, and emptied when the user changes one of the plugin's settings,
-// since what was listed may depend on them.
+// Results kept for a while: listings are browsed back and forth. Bounded, and
+// emptied when the user changes a plugin setting, which may change what is
+// listed.
 const MEMO_MAX = 256;
 let memoEntries = new Map();
 let memoRevision = native.settingsRevision();
@@ -234,9 +231,8 @@ function memo(key, seconds, produce) {
         return hit.value;
     const value = produce();
     const entry = { until: now + seconds * 1000, value: value };
-    // An async producer: a promise that failed is not worth keeping. Only
-    // this entry goes: by the time it fails, the key may hold a newer one
-    // (and the map itself may have been replaced by a settings change).
+    // A failed async producer is not kept. Only this entry goes: the key may
+    // hold a newer one by now (or the map was replaced by a settings change).
     if (value && typeof value.then === "function") {
         const entries = memoEntries;
         value.then(null, () => {
@@ -269,9 +265,9 @@ global.btoa = btoa;
 
 // --------------------------------------------------------------- storage
 
-// A small JSON file per plugin, for what should outlive the session: a
-// device id, a token, what the user last picked. Values are copied in and
-// out, so changing what get() returned changes nothing until it is set().
+// A small JSON file per plugin for what outlives the session: a device id, a
+// token, the last choice. Values are copied in and out, so changing what get()
+// returned changes nothing until set().
 let stored = null;
 
 function load() {
@@ -340,9 +336,9 @@ global.settings = Object.freeze({
 
 // xml.parse() gives the root element as a plain tree of
 //   { name, attrs: {name: value}, children: [element], text }
-// where 'text' is the element's own text (and CDATA), without its
-// children's. The accessors take a missing node in their stride, so a chain
-// of them needs no checks in between.
+// where 'text' is the element's own text (and CDATA), not its
+// children's. The accessors accept a missing node, so chains need no
+// checks.
 const xml = {
     parse(source) {
         return native.xmlParse(String(source));
@@ -388,8 +384,7 @@ global.xml = Object.freeze(xml);
 
 // ------------------------------------------------------------------ http
 
-// The natives hand back plain objects; these add what nearly every caller
-// does with one next.
+// The natives return plain objects; these add what most callers do next.
 const responseProto = {
     json() {
         return JSON.parse(this.body);
@@ -412,8 +407,7 @@ global.http = Object.freeze({
     request: options => dress(raw.request(options)),
     // Several requests at once; see docs/plugins.md.
     all: requests => raw.all(requests).map(dress),
-    // GET and parse, for the common case: anything but a 2xx answer with
-    // JSON in it is an Error.
+    // GET and parse: anything but a 2xx answer with JSON is an Error.
     json(url, options) {
         const res = raw.get(url, options);
         if (!res.ok)
@@ -430,8 +424,8 @@ global.jtplay = Object.freeze({
     platform: native.platform
 });
 
-// What the host waits for a promise with: 'box' is filled in when (if) it
-// settles, as the job queue is run.
+// The host's promise helper: 'box' is filled in when (if) the promise settles,
+// as the job queue runs.
 return function settle(promise, box) {
     promise.then(
         value => { box.done = true; box.value = value; },
