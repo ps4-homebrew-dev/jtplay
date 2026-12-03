@@ -23,6 +23,12 @@ public:
 	// The viewport should be updated whenever the window size changes.
 	void SetViewport(int viewport_width, int viewport_height, int viewport_offset_x = 0, int viewport_offset_y = 0);
 
+	// jtplay: the size of the backbuffer, when it is larger than the viewport
+	// the document is laid out and drawn in (a 4K screen for a 1080p
+	// document): EndFrame() scales the drawn document up to it. 0: the
+	// viewport's.
+	void SetOutputSize(int width, int height);
+
 	// Sets up OpenGL states for taking rendering commands from RmlUi.
 	void BeginFrame();
 	// Draws the result to the backbuffer and restores OpenGL state.
@@ -115,6 +121,8 @@ private:
 	int viewport_height = 0;
 	int viewport_offset_x = 0;
 	int viewport_offset_y = 0;
+	int output_width = 0;
+	int output_height = 0;
 
 	Rml::CompiledGeometryHandle fullscreen_quad_geometry = {};
 

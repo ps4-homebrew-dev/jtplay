@@ -1,6 +1,7 @@
 #include "RmlUi_Backend.h"
 #include "RmlUi_Platform_SDL.h"
 #include "RmlUi_Renderer_GL3.h"
+#include "RmlUi_Include_GL3.h"
 #include "../gamepad.h"
 #include "../util/image_size.h"
 #include <RmlUi/Core/Context.h>
@@ -120,6 +121,13 @@ struct BackendData {
 	SDL_Window* window = nullptr;
 	SDL_GLContext glcontext = nullptr;
 
+	// jtplay: the backbuffer's size. On the consoles it is the screen's,
+	// 3840x2160 where the console drives a 4K output, whatever the window's
+	// size says (always 1920x1080): the document stays 1920x1080, and only
+	// the video underneath is drawn at the full size.
+	int output_width = 0;
+	int output_height = 0;
+
 	bool running = true;
 };
 static Rml::UniquePtr<BackendData> data;
@@ -212,6 +220,23 @@ bool Backend::Initialize(const char* window_name, int width, int height, bool al
 
 	data->system_interface.SetWindow(window);
 	data->render_interface.SetViewport(width, height);
+
+	// A context's viewport starts out as the size of the surface it is
+	// first made current with: the backbuffer's.
+	GLint viewport[4] = {};
+	glGetIntegerv(GL_VIEWPORT, viewport);
+	int drawable_width = 0, drawable_height = 0;
+#if SDL_MAJOR_VERSION >= 3
+	SDL_GetWindowSizeInPixels(window, &drawable_width, &drawable_height);
+#else
+	SDL_GL_GetDrawableSize(window, &drawable_width, &drawable_height);
+#endif
+	data->output_width = Rml::Math::Max(drawable_width, (int)viewport[2]);
+	data->output_height = Rml::Math::Max(drawable_height, (int)viewport[3]);
+	if (data->output_width != width || data->output_height != height)
+		Rml::Log::Message(Rml::Log::LT_INFO, "backbuffer %dx%d, document %dx%d", data->output_width,
+			data->output_height, width, height);
+	data->render_interface.SetOutputSize(data->output_width, data->output_height);
 
 	return true;
 }
@@ -343,6 +368,10 @@ bool Backend::ProcessEvents(Rml::Context* context, KeyDownCallback key_down_call
 		{
 			Rml::Vector2i dimensions = {ev.window.data1, ev.window.data2};
 			data->render_interface.SetViewport(dimensions.x, dimensions.y);
+			// A backbuffer larger than the window (the consoles' 4K) stays.
+			data->output_width = Rml::Math::Max(data->output_width, dimensions.x);
+			data->output_height = Rml::Math::Max(data->output_height, dimensions.y);
+			data->render_interface.SetOutputSize(data->output_width, data->output_height);
 		}
 		break;
 
@@ -398,13 +427,7 @@ void Backend::BeginFrame(const std::function<void(int width, int height)>& under
 	{
 		// Drawn straight to the backbuffer, under the document, before the
 		// renderer sets up its own state.
-		int width = 0, height = 0;
-#if SDL_MAJOR_VERSION >= 3
-		SDL_GetWindowSizeInPixels(data->window, &width, &height);
-#else
-		SDL_GL_GetDrawableSize(data->window, &width, &height);
-#endif
-		underlay(width, height);
+		underlay(data->output_width, data->output_height);
 		data->render_interface.ResetExternalState();
 	}
 	data->render_interface.BeginFrame();

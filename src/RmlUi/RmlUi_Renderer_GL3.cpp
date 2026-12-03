@@ -810,6 +810,12 @@ void RenderInterface_GL3::SetViewport(int width, int height, int offset_x, int o
 	projection = Rml::Matrix4f::ProjectOrtho(0, (float)viewport_width, (float)viewport_height, 0, -10000, 10000);
 }
 
+void RenderInterface_GL3::SetOutputSize(int width, int height)
+{
+	output_width = width;
+	output_height = height;
+}
+
 void RenderInterface_GL3::BeginFrame()
 {
 	RMLUI_ASSERT(viewport_width >= 1 && viewport_height >= 1);
@@ -905,9 +911,13 @@ void RenderInterface_GL3::EndFrame()
 
 	glBlitFramebuffer(0, 0, fb_active.width, fb_active.height, 0, 0, fb_postprocess.width, fb_postprocess.height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
-	// Draw to backbuffer
+	// Draw to backbuffer, scaled up to it when it is larger (jtplay; the
+	// texture filters linearly)
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
-	glViewport(viewport_offset_x, viewport_offset_y, viewport_width, viewport_height);
+	if (output_width > viewport_width || output_height > viewport_height)
+		glViewport(0, 0, output_width, output_height);
+	else
+		glViewport(viewport_offset_x, viewport_offset_y, viewport_width, viewport_height);
 
 	// Assuming we have an opaque background, we can just write to it with the premultiplied alpha blend mode and we'll get the correct result.
 	// Instead, if we had a transparent destination that didn't use premultiplied alpha, we would need to perform a manual un-premultiplication step.
