@@ -275,6 +275,23 @@ std::string ResolutionName(int64_t width, int64_t height) {
   return "SD";
 }
 
+// A frame rate as it is usually written: "60fps", "23.976fps", "29.97fps".
+std::string FrameRateName(double fps) {
+  if (!(fps > 0) || fps > 1000)
+    return {};
+  char text[32];
+  if (std::fabs(fps - std::round(fps)) < 0.01) {
+    std::snprintf(text, sizeof(text), "%dfps", (int)std::lround(fps));
+  } else {
+    // up to three decimals, without the trailing zeros
+    std::snprintf(text, sizeof(text), "%.3f", fps);
+    std::string s = text;
+    s.erase(s.find_last_not_of('0') + 1);
+    return s + "fps";
+  }
+  return text;
+}
+
 // mpv's channel layout as a menu says it: "Mono", "Stereo", "5.1".
 std::string ChannelsName(const std::string& layout) {
   if (layout.empty())
@@ -1226,6 +1243,9 @@ void Player::UpdateTracks(const mpv_node* list) {
         append(codec);
         append(ResolutionName(NodeInt(MapGet(track, "demux-w"), 0),
                               NodeInt(MapGet(track, "demux-h"), 0)));
+        const mpv_node* fps = MapGet(track, "demux-fps");
+        if (fps && fps->format == MPV_FORMAT_DOUBLE)
+          append(FrameRateName(fps->u.double_));
       } else {
         append(codec);
         // A layout the container doesn't name comes out as "unknownN".
