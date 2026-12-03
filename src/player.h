@@ -15,6 +15,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -46,7 +47,8 @@ struct ChapterInfo {
 //   mpv's own    demuxing, decoding, audio output
 //   event thread mpv_wait_event(): file and property changes into the
 //                members below
-//   main thread  RenderVideo() and the small queries
+//   main thread  RenderVideo() and the small queries; the render thread, so
+//                it never blocks on mpv (Blocking())
 //   app worker   Open() and Stop(), which block
 class Player {
 public:
@@ -107,6 +109,19 @@ public:
   // width x height; called after the backbuffer has been cleared and
   // before the UI is rendered over it. Draws nothing for audio-only files.
   void RenderVideo(int width, int height);
+
+  // Main thread, after each buffer swap: mpv paces its frames by these.
+  void ReportSwap();
+
+  // Main thread, every frame whether or not video is drawn: answers what
+  // mpv asks of the render thread (picture buffers for the decoders).
+  void ServeRenderer();
+
+  // Runs a libmpv call that waits for the core. On the main thread (the
+  // render thread) that must not simply block, as the core may be waiting
+  // for it: the call runs on a thread of its own while this one keeps
+  // serving mpv. Anywhere else it is just called.
+  void Blocking(const std::function<void()>& call);
 
   // Audio-only files: the current spectrum frame, kSpectrumWidth x
   // kSpectrumHeight white bars on black (low frequencies left, log scaled
@@ -203,6 +218,7 @@ public:
 
 private:
   void EventThread();
+  void LogDecoder(const char* type, std::string& last);
   void UpdateTracks(const mpv_node* list);
   void UpdateChapters(const mpv_node* list);
   void UpdateMetadata(const mpv_node* map);
@@ -227,12 +243,15 @@ private:
   int video_h_ = 0;
   bool video_frame_ready_ = false;
   std::thread event_thread_;
+  std::thread::id render_thread_; // the one that created the render context
   std::atomic<bool> quitting_{false};
 
   // --- what the event thread has seen of files (guarded by mutex_) -------
   mutable std::mutex mutex_;
   std::condition_variable cv_;
   int64_t started_count_ = 0;   // start-file events so far
+  std::string logged_video_decoder_;  // LogDecoder()'s, for this file
+  std::string logged_audio_decoder_;
   int64_t started_id_ = -1;     // playlist entry of the last start-file
   int64_t loaded_id_ = -1;      // ... of the last file-loaded
   int64_t ended_id_ = -1;       // ... of the last end-file

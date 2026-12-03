@@ -371,6 +371,23 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
     {"input-vo-keyboard", "no", false},
     {"osd-level", "0", false},
     {"hwdec", "no", false},
+#if defined(__ORBIS__)
+    // H.264, HEVC and (on the PS5) VP9 in the console's hardware decoder
+    // (libSceVideodec2: FFmpeg's h264_videodec2 / hevc_videodec2 /
+    // vp9_videodec2). To mpv these are ordinary decoders, so they write each
+    // picture straight into the renderer's GPU-mapped buffers (direct
+    // rendering, below): one copy, where mpv's hwdec=videodec2-copy makes
+    // two. A stream they cannot open (VP9 on the PS4) goes to FFmpeg's own
+    // decoder (the rest of the list); one the hardware refuses later is
+    // handed over to it by the decoder itself.
+    {"vd", "h264_videodec2,hevc_videodec2,vp9_videodec2", false},
+    // mpv takes Mesa's GL (zink) for a slow direct rendering path and
+    // would turn it off; on the console's unified memory it is not.
+    {"vd-lavc-dr", "yes", false},
+#endif
+    // A snapshot from the decoded picture rather than from the renderer:
+    // the renderer's would have to run on the main thread (see Blocking()).
+    {"screenshot-sw", "yes", false},
     // Cover art is shown by the UI, from the server's metadata.
     {"audio-display", "no", false},
     // A subtitle language picked by hand means subtitles on, even where the
@@ -405,6 +422,20 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
     mpv_set_option_string(mpv_, "sub-font", "LatoLatin");
     mpv_set_option_string(mpv_, "sub-bold", "yes");
   }
+
+#if defined(__ORBIS__)
+  // Frames paced to the display's refresh (ReportSwap() tells mpv when the
+  // screen flips), the audio sped up or slowed down by a fraction of a
+  // percent to keep up, rather than A/V sync's clock: with the UI taking a
+  // frame once a refresh, 60 fps video on a 60 Hz screen has no slack, and
+  // as the two clocks drift frames come too late and are dropped, in runs.
+  // Video too far from the refresh rate (25 fps on 60 Hz) keeps A/V sync.
+  SDL_DisplayMode mode = {};
+  const int refresh =
+    SDL_GetCurrentDisplayMode(0, &mode) == 0 && mode.refresh_rate > 0 ? mode.refresh_rate : 60;
+  mpv_set_option_string(mpv_, "video-sync", "display-resample");
+  mpv_set_option_string(mpv_, "display-fps-override", std::to_string(refresh).c_str());
+#endif
 
   // Extra mpv options for testing and tuning, as "name=value" words:
   //   JTPLAY_MPV="hwdec=auto-safe ao=pulse" ./jtplay
@@ -451,11 +482,19 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
 
   mpv_opengl_init_params gl_init = {};
   gl_init.get_proc_address = GetProcAddress;
+  // Advanced control: the decoders get their picture buffers from the
+  // renderer (direct rendering), which mpv asks this thread for. The price:
+  // this thread may never wait for the mpv core, or for a thread that is
+  // waiting for it, as the core may be waiting for this thread; see
+  // Blocking() and ServeRenderer().
+  int advanced_control = 1;
   mpv_render_param params[] = {
     {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)},
     {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init},
+    {MPV_RENDER_PARAM_ADVANCED_CONTROL, &advanced_control},
     {MPV_RENDER_PARAM_INVALID, nullptr},
   };
+  render_thread_ = std::this_thread::get_id();
   rc = mpv_render_context_create(&render_, mpv_, params);
   if (rc < 0) {
     error = std::string("mpv's OpenGL renderer: ") + mpv_error_string(rc);
@@ -493,8 +532,10 @@ void Player::Shutdown() {
   active_ = false;
   quitting_ = true;
   mpv_wakeup(mpv_);
-  if (event_thread_.joinable())
-    event_thread_.join();
+  Blocking([this] {
+    if (event_thread_.joinable())
+      event_thread_.join();
+  });
   // The renderer goes first, while the GL context is still current.
   if (render_) {
     ReleaseVideoTarget(); // GL objects; the context is still current here
@@ -778,8 +819,10 @@ void Player::Stop() {
     return;
   active_ = false;
   // Synchronous, so a stop the app asks for is done when this returns.
-  const char* stop[] = {"stop", nullptr};
-  mpv_command(mpv_, stop);
+  Blocking([this] {
+    const char* stop[] = {"stop", nullptr};
+    mpv_command(mpv_, stop);
+  });
   if (vis_aid_ >= 0)
     SetVisualizer(-1);
   ResetFileState();
@@ -794,7 +837,8 @@ bool Player::AtEnd() const {
 
 void Player::SetVisualizer(int aid) {
   const std::string graph = aid >= 0 ? VisualizerGraph(aid) : std::string();
-  const int rc = mpv_set_property_string(mpv_, "lavfi-complex", graph.c_str());
+  int rc = 0;
+  Blocking([&] { rc = mpv_set_property_string(mpv_, "lavfi-complex", graph.c_str()); });
   if (rc < 0) {
     std::fprintf(stderr, "mpv: no spectrum: %s\n", mpv_error_string(rc));
     vis_aid_ = -1;
@@ -806,6 +850,59 @@ void Player::SetVisualizer(int aid) {
 // ---------------------------------------------------------------------------
 // Events (event thread)
 // ---------------------------------------------------------------------------
+
+namespace {
+// A URL without the user name and password it may carry
+// (smb://user:pass@host/...), for the log.
+std::string LogSafeUrl(const char* url) {
+  std::string s = url ? url : "";
+  const size_t scheme = s.find("://");
+  if (scheme != std::string::npos) {
+    const size_t host = scheme + 3;
+    const size_t at = s.find('@', host);
+    const size_t slash = s.find('/', host);
+    if (at != std::string::npos && (slash == std::string::npos || at < slash))
+      s.erase(host, at + 1 - host);
+  }
+  return s;
+}
+} // namespace
+
+// The selected track of a type ("video", "audio") and the decoder playing
+// it, once per file and again when the decoder changes.
+void Player::LogDecoder(const char* type, std::string& last) {
+  mpv_node list;
+  if (mpv_get_property(mpv_, "track-list", MPV_FORMAT_NODE, &list) < 0)
+    return;
+  if (list.format == MPV_FORMAT_NODE_ARRAY && list.u.list) {
+    for (int i = 0; i < list.u.list->num; i++) {
+      const mpv_node* track = &list.u.list->values[i];
+      const mpv_node* selected = MapGet(track, "selected");
+      if (NodeString(MapGet(track, "type")) != type || !selected ||
+          selected->format != MPV_FORMAT_FLAG || !selected->u.flag)
+        continue;
+      const std::string decoder = NodeString(MapGet(track, "decoder"));
+      if (decoder.empty() || decoder == last)
+        break;
+      last = decoder;
+      // FFmpeg's *_videodec2 decoders are the console's hardware decoder
+      const bool hardware = decoder.find("_videodec2") != std::string::npos;
+      const std::string codec = NodeString(MapGet(track, "codec"));
+      if (!std::strcmp(type, "video")) {
+        std::fprintf(stderr, "jtplay: video %s %lldx%lld, decoder %s (%s)\n", codec.c_str(),
+                     (long long)NodeInt(MapGet(track, "demux-w"), 0),
+                     (long long)NodeInt(MapGet(track, "demux-h"), 0), decoder.c_str(),
+                     hardware ? "hardware" : "software");
+      } else {
+        std::fprintf(stderr, "jtplay: audio %s %lld Hz %s, decoder %s\n", codec.c_str(),
+                     (long long)NodeInt(MapGet(track, "demux-samplerate"), 0),
+                     NodeString(MapGet(track, "demux-channels")).c_str(), decoder.c_str());
+      }
+      break;
+    }
+  }
+  mpv_free_node_contents(&list);
+}
 
 void Player::EventThread() {
   while (!quitting_) {
@@ -851,16 +948,32 @@ void Player::EventThread() {
       started_count_++;
       started_id_ = start ? start->playlist_entry_id : -1;
       duration_unreliable_ = false; // per file; the log may set it again
+      logged_video_decoder_.clear();
+      logged_audio_decoder_.clear();
       cv_.notify_all();
       break;
     }
 
     case MPV_EVENT_FILE_LOADED: {
+      char* path = mpv_get_property_string(mpv_, "path");
+      char* format = mpv_get_property_string(mpv_, "file-format");
+      std::fprintf(stderr, "jtplay: playing %s (%s)\n", LogSafeUrl(path).c_str(),
+                   format ? format : "unknown format");
+      mpv_free(path);
+      mpv_free(format);
       std::lock_guard<std::mutex> lock(mutex_);
       loaded_id_ = started_id_;
       cv_.notify_all();
       break;
     }
+
+    case MPV_EVENT_VIDEO_RECONFIG:
+      LogDecoder("video", logged_video_decoder_);
+      break;
+
+    case MPV_EVENT_AUDIO_RECONFIG:
+      LogDecoder("audio", logged_audio_decoder_);
+      break;
 
     case MPV_EVENT_END_FILE: {
       const auto* end = static_cast<const mpv_event_end_file*>(event->data);
@@ -1164,6 +1277,40 @@ void Player::UpdateChapters(const mpv_node* list) {
 // Main thread
 // ---------------------------------------------------------------------------
 
+void Player::ReportSwap() {
+  // mpv times its frames by these; ignored while no video is up.
+  if (render_ && (active_ || opening_))
+    mpv_render_context_report_swap(render_);
+}
+
+void Player::ServeRenderer() {
+  // mpv's requests to the render thread: picture buffers for the decoder
+  // (direct rendering) and their release. Cheap when there are none.
+  if (render_ && std::this_thread::get_id() == render_thread_)
+    mpv_render_context_update(render_);
+}
+
+void Player::Blocking(const std::function<void()>& call) {
+  // Elsewhere than on the render thread a call may simply wait.
+  if (!render_ || std::this_thread::get_id() != render_thread_) {
+    call();
+    return;
+  }
+  // On it, the core may be waiting for this thread (a decoder for a picture
+  // buffer) while the call waits for the core: the call goes to a thread of
+  // its own, and this one serves mpv's requests until it is done.
+  std::atomic<bool> done{false};
+  std::thread caller([&] {
+    call();
+    done = true;
+  });
+  while (!done) {
+    mpv_render_context_update(render_);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  caller.join();
+}
+
 void Player::RenderVideo(int width, int height) {
   // Audio-only: the "video" is spectrum data for the visualizer, which
   // fetches it itself (RenderSpectrum) and draws the screen.
@@ -1384,7 +1531,7 @@ bool Player::SelectSubtitleTrack(int stream_index) {
       return false;
   }
   const std::string value = stream_index >= 0 ? std::to_string(stream_index) : "no";
-  mpv_set_property_string(mpv_, "sid", value.c_str());
+  Blocking([&] { mpv_set_property_string(mpv_, "sid", value.c_str()); });
   sub_id_ = stream_index;
   return true;
 }
@@ -1393,7 +1540,9 @@ bool Player::Snapshot(const std::string& path) {
   if (!mpv_ || !active_ || video_id_ < 0)
     return false;
   const char* cmd[] = {"screenshot-to-file", path.c_str(), "video", nullptr};
-  return mpv_command(mpv_, cmd) >= 0;
+  int rc = 0;
+  Blocking([&] { rc = mpv_command(mpv_, cmd); });
+  return rc >= 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1429,7 +1578,9 @@ void Player::SetFit(Fit fit) {
   if (!mpv_)
     return;
   // Fill crops to the screen (panscan), Stretch ignores the aspect ratio.
-  mpv_set_property_string(mpv_, "keepaspect", fit == Fit::Stretch ? "no" : "yes");
+  Blocking([&] {
+    mpv_set_property_string(mpv_, "keepaspect", fit == Fit::Stretch ? "no" : "yes");
+  });
   SetDouble("panscan", fit == Fit::Fill ? 1.0 : 0.0);
 }
 
@@ -1450,8 +1601,11 @@ void Player::SetNightMode(bool on) {
   // dynaudnorm lifts what is quiet and holds back what is loud, over a
   // short window, which is what a film's dialogue against its effects
   // needs; it works on any channel layout.
-  const int rc = mpv_set_property_string(mpv_, "af",
-                                         on ? "lavfi=[dynaudnorm=f=150:g=15:p=0.9:m=20]" : "");
+  int rc = 0;
+  Blocking([&] {
+    rc = mpv_set_property_string(mpv_, "af",
+                                 on ? "lavfi=[dynaudnorm=f=150:g=15:p=0.9:m=20]" : "");
+  });
   if (rc < 0)
     std::fprintf(stderr, "mpv: night mode: %s\n", mpv_error_string(rc));
 }
@@ -1459,8 +1613,10 @@ void Player::SetNightMode(bool on) {
 void Player::SetPreferredLanguages(const std::string& audio, const std::string& subs) {
   if (!mpv_)
     return;
-  mpv_set_property_string(mpv_, "alang", audio.c_str());
-  mpv_set_property_string(mpv_, "slang", subs.c_str());
+  Blocking([&] {
+    mpv_set_property_string(mpv_, "alang", audio.c_str());
+    mpv_set_property_string(mpv_, "slang", subs.c_str());
+  });
   std::lock_guard<std::mutex> lock(tracks_mutex_);
   sub_languages_ = subs;
   audio_languages_ = audio;

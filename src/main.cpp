@@ -158,6 +158,7 @@ extern "C" int SDL_main(int argc, char* argv[]) {
     Backend::BeginFrame([&app](int width, int height) { app.RenderVideo(width, height); });
     ctx->Render();
     Backend::PresentFrame();
+    app.FramePresented();
   }
 
   app.Shutdown();

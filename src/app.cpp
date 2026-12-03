@@ -169,8 +169,12 @@ void App::Shutdown() {
   net::Cancel(browse_cancel_);
   net::Cancel(launch_cancel_);
   player_->AbortOpen();
-  for (util::Worker& lane : lanes_)
-    lane.Stop();
+  // The playback lane may be in a call that waits for mpv, which may be
+  // waiting for this (the render) thread: this one keeps serving it.
+  player_->Blocking([this] {
+    for (util::Worker& lane : lanes_)
+      lane.Stop();
+  });
   {
     std::lock_guard<std::mutex> lock(art_mutex_);
     art_running_ = false;
@@ -642,7 +646,12 @@ void App::Update() {
   SyncEntryWindow();
 }
 
+void App::FramePresented() {
+  player_->ReportSwap();
+}
+
 void App::RenderVideo(int width, int height) {
+  player_->ServeRenderer();
   // Audio-only: the visualizer is the picture, full screen and behind the
   // menus alike. It also covers the moment before the player is up, so the
   // screen never flashes black.

@@ -89,6 +89,8 @@ public:
   // Hook for the player to draw video beneath the UI; call between
   // Backend::BeginFrame() and context->Render().
   void RenderVideo(int width, int height);
+  // After each buffer swap.
+  void FramePresented();
 
   // Rml::EventListener (document-level keydown, capture phase).
   void ProcessEvent(Rml::Event& event) override;
