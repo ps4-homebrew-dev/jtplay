@@ -292,6 +292,27 @@ std::string FrameRateName(double fps) {
   return text;
 }
 
+// A sample rate as it is usually written: "48 kHz", "44.1 kHz".
+std::string SampleRateName(int64_t hz) {
+  if (hz <= 0)
+    return {};
+  char text[32];
+  std::snprintf(text, sizeof(text), "%g kHz", hz / 1000.0);
+  return text;
+}
+
+// A bitrate as it is usually written: "192 kbps", "1.5 Mbps".
+std::string BitrateName(int64_t bps) {
+  if (bps <= 0)
+    return {};
+  char text[32];
+  if (bps < 999500)
+    std::snprintf(text, sizeof(text), "%lld kbps", (long long)((bps + 500) / 1000));
+  else
+    std::snprintf(text, sizeof(text), "%.1f Mbps", bps / 1000000.0);
+  return text;
+}
+
 // mpv's channel layout as a menu says it: "Mono", "Stereo", "5.1".
 std::string ChannelsName(const std::string& layout) {
   if (layout.empty())
@@ -1255,6 +1276,9 @@ void Player::UpdateTracks(const mpv_node* list) {
           channels = n == 1 ? "mono" : n == 2 ? "stereo" : n > 0 ? std::to_string(n) + "ch" : "";
         }
         append(ChannelsName(channels));
+        append(SampleRateName(NodeInt(MapGet(track, "demux-samplerate"), 0)));
+        // What the container says, where it says it.
+        append(BitrateName(NodeInt(MapGet(track, "demux-bitrate"), 0)));
       }
 
       std::vector<TrackInfo>& into = is_sub ? subs : is_video ? video : audio;
