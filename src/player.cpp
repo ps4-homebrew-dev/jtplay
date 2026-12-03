@@ -372,15 +372,14 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
     {"osd-level", "0", false},
     {"hwdec", "no", false},
 #if defined(__ORBIS__)
-    // H.264, HEVC and (on the PS5) VP9 in the console's hardware decoder
-    // (libSceVideodec2: FFmpeg's h264_videodec2 / hevc_videodec2 /
-    // vp9_videodec2). To mpv these are ordinary decoders, so they write each
-    // picture straight into the renderer's GPU-mapped buffers (direct
-    // rendering, below): one copy, where mpv's hwdec=videodec2-copy makes
-    // two. A stream they cannot open (VP9 on the PS4) goes to FFmpeg's own
-    // decoder (the rest of the list); one the hardware refuses later is
-    // handed over to it by the decoder itself.
-    {"vd", "h264_videodec2,hevc_videodec2,vp9_videodec2", false},
+    // H.264 and HEVC in the console's hardware decoder (libSceVideodec2:
+    // FFmpeg's h264_videodec2 / hevc_videodec2). To mpv these are ordinary
+    // decoders, so they write each picture straight into the renderer's
+    // GPU-mapped buffers (direct rendering, below): one copy, where mpv's
+    // hwdec=videodec2-copy makes two. A stream they cannot open goes to
+    // FFmpeg's own decoder (the rest of the list); one the hardware refuses
+    // later is handed over to it by the decoder itself.
+    {"vd", "h264_videodec2,hevc_videodec2", false},
     // mpv takes Mesa's GL (zink) for a slow direct rendering path and
     // would turn it off; on the console's unified memory it is not.
     {"vd-lavc-dr", "yes", false},
