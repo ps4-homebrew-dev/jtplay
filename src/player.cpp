@@ -853,8 +853,23 @@ void Player::SetVisualizer(int aid) {
 // ---------------------------------------------------------------------------
 
 namespace {
+// At most this much of a long text goes to the log. A clip list's URL holds
+// all its playlists (hundreds of KB, see IsClipList), and the console's log
+// is slow: printed whole, it held up playback for half a minute.
+constexpr size_t kMaxLogText = 300;
+
+// 'text' cut to kMaxLogText, saying how long it was.
+std::string LogClip(std::string text) {
+  if (text.size() > kMaxLogText) {
+    const size_t size = text.size();
+    text.resize(kMaxLogText);
+    text += "... (" + std::to_string(size) + " bytes)";
+  }
+  return text;
+}
+
 // A URL without its user name and password (smb://user:pass@host/...), for the
-// log.
+// log, cut short if long.
 std::string LogSafeUrl(const char* url) {
   std::string s = url ? url : "";
   const size_t scheme = s.find("://");
@@ -865,7 +880,7 @@ std::string LogSafeUrl(const char* url) {
     if (at != std::string::npos && (slash == std::string::npos || at < slash))
       s.erase(host, at + 1 - host);
   }
-  return s;
+  return LogClip(std::move(s));
 }
 } // namespace
 
@@ -926,7 +941,11 @@ void Player::EventThread() {
                        log_repeats_);
         log_repeats_ = 0;
         log_repeat_text_ = msg->text;
-        std::fprintf(stderr, "mpv[%s] %s: %s", msg->prefix, msg->level, msg->text);
+        std::string text = msg->text;
+        if (!text.empty() && text.back() == '\n')
+          text.pop_back();
+        std::fprintf(stderr, "mpv[%s] %s: %s\n", msg->prefix, msg->level,
+                     LogClip(std::move(text)).c_str());
       }
       if (msg->log_level <= MPV_LOG_LEVEL_ERROR) {
         std::string text = msg->text;
@@ -955,15 +974,18 @@ void Player::EventThread() {
     }
 
     case MPV_EVENT_FILE_LOADED: {
+      // Open() goes on first; the log can wait.
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        loaded_id_ = started_id_;
+        cv_.notify_all();
+      }
       char* path = mpv_get_property_string(mpv_, "path");
       char* format = mpv_get_property_string(mpv_, "file-format");
       std::fprintf(stderr, "jtplay: playing %s (%s)\n", LogSafeUrl(path).c_str(),
                    format ? format : "unknown format");
       mpv_free(path);
       mpv_free(format);
-      std::lock_guard<std::mutex> lock(mutex_);
-      loaded_id_ = started_id_;
-      cv_.notify_all();
       break;
     }
 
