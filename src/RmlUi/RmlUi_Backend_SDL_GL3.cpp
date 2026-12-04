@@ -364,11 +364,12 @@ bool Backend::ProcessEvents(Rml::Context* context, KeyDownCallback key_down_call
 
 		case event_window_size_changed:
 		{
-			Rml::Vector2i dimensions = {ev.window.data1, ev.window.data2};
-			data->render_interface.SetViewport(dimensions.x, dimensions.y);
-			// A backbuffer larger than the window (the consoles' 4K) stays.
-			data->output_width = Rml::Math::Max(data->output_width, dimensions.x);
-			data->output_height = Rml::Math::Max(data->output_height, dimensions.y);
+			// jtplay: the document keeps the size it was made with, 1920x1080;
+			// a larger window (the consoles' 4K screen) only makes the
+			// backbuffer it is scaled up to larger.
+			propagate_event = false;
+			data->output_width = Rml::Math::Max(data->output_width, ev.window.data1);
+			data->output_height = Rml::Math::Max(data->output_height, ev.window.data2);
 			data->render_interface.SetOutputSize(data->output_width, data->output_height);
 		}
 		break;
