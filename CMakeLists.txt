@@ -1,6 +1,27 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(jtplay VERSION 1.1.0 LANGUAGES C CXX)
+# The version is the latest git tag's (v1.2 or v1.2.3), 0.0 without one.
+execute_process(COMMAND git describe --tags --abbrev=0 --match "v[0-9]*"
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                OUTPUT_VARIABLE JTPLAY_TAG OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+set(JTPLAY_VERSION 0.0)
+if(JTPLAY_TAG MATCHES "^v([0-9]+\\.[0-9]+(\\.[0-9]+)?)$")
+    set(JTPLAY_VERSION ${CMAKE_MATCH_1})
+endif()
+
+project(jtplay VERSION ${JTPLAY_VERSION} LANGUAGES C CXX)
+
+# Configure again after tagging.
+execute_process(COMMAND git rev-parse --absolute-git-dir
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                OUTPUT_VARIABLE git_dir OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET)
+foreach(ref HEAD refs/tags packed-refs)
+    if(git_dir AND EXISTS ${git_dir}/${ref})
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${git_dir}/${ref})
+    endif()
+endforeach()
 
 option(JTPLAY_WERROR "Treat compiler warnings as errors" ON)
 option(JTPLAY_SMB "SMB servers as media sources (libsmb2 and libmicrodns; left out if not found)" ON)
@@ -181,47 +202,20 @@ if(ORBIS)
     pkg_check_modules(GL REQUIRED gl)
     pkg_check_modules(VULKAN REQUIRED vulkan)
 
-    # The package's version ("XX.YY" in param.sfo) from the git tag: v0.8 is
-    # 00.08, v1.12 is 01.12. A tag build on GitHub names its tag; elsewhere
-    # the nearest tag before HEAD (run cmake again after tagging), or 00.00
-    # where there is none (a shallow clone).
-    if("$ENV{GITHUB_REF_TYPE}" STREQUAL "tag")
-        set(JTPLAY_TAG "$ENV{GITHUB_REF_NAME}")
-    else()
-        execute_process(COMMAND git describe --tags --abbrev=0
-                        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-                        OUTPUT_VARIABLE JTPLAY_TAG OUTPUT_STRIP_TRAILING_WHITESPACE
-                        ERROR_QUIET)
-        # Configured again when a tag comes or HEAD moves, so a build after
-        # tagging is named after the tag.
-        execute_process(COMMAND git rev-parse --absolute-git-dir
-                        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-                        OUTPUT_VARIABLE git_dir OUTPUT_STRIP_TRAILING_WHITESPACE
-                        ERROR_QUIET)
-        if(git_dir)
-            foreach(ref HEAD refs/tags packed-refs)
-                if(EXISTS ${git_dir}/${ref})
-                    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${git_dir}/${ref})
-                endif()
-            endforeach()
-        endif()
-    endif()
-    # The package is named after it too: jtplay-v0.08.pkg.
-    set(major 0)
-    set(minor 0)
-    if(JTPLAY_TAG MATCHES "^v?([0-9]+)\\.([0-9]+)")
-        math(EXPR major "${CMAKE_MATCH_1}" OUTPUT_FORMAT DECIMAL)
-        math(EXPR minor "${CMAKE_MATCH_2}" OUTPUT_FORMAT DECIMAL)
+    # param.sfo has XX.YY: 0.8 is 00.08, linked as jtplay-v0.08.pkg.
+    math(EXPR major "${PROJECT_VERSION_MAJOR}")
+    math(EXPR minor "${PROJECT_VERSION_MINOR}")
+    if(major GREATER 99 OR minor GREATER 99)
+        message(FATAL_ERROR "Version ${PROJECT_VERSION} does not fit param.sfo's XX.YY")
     endif()
     if(minor LESS 10)
-        set(minor "0${minor}")
+        set(minor 0${minor})
     endif()
-    set(JTPLAY_VERSION_NAME "${major}.${minor}")
+    set(JTPLAY_PKG_VERSION ${major}.${minor})
     if(major LESS 10)
-        set(major "0${major}")
+        set(JTPLAY_PKG_VERSION 0${JTPLAY_PKG_VERSION})
     endif()
-    set(JTPLAY_PKG_VERSION "${major}.${minor}")
-    message(STATUS "jtplay: package version ${JTPLAY_PKG_VERSION}, jtplay-v${JTPLAY_VERSION_NAME}.pkg (tag '${JTPLAY_TAG}')")
+    set(JTPLAY_PKG ${CMAKE_CURRENT_BINARY_DIR}/jtplay-v${major}.${minor}.pkg)
 
     file(COPY ${CMAKE_SYSROOT}/usr/etc/ca-bundle.crt DESTINATION ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -245,8 +239,6 @@ if(ORBIS)
         MODULES libEGL.so.1 libGL.so.1 libgallium-${EGL_VERSION}.so libvulkan.so.1
     )
 
-    # Create a symlink to the pkg with a nicer name
-    set(JTPLAY_PKG ${CMAKE_CURRENT_BINARY_DIR}/jtplay-v${JTPLAY_VERSION_NAME}.pkg)
     add_custom_command(OUTPUT ${JTPLAY_PKG}
         COMMAND ${CMAKE_COMMAND} -E create_symlink ${JTPLAY_CONTENT_ID}.pkg ${JTPLAY_PKG}
         DEPENDS jtplay_pkg ${CMAKE_CURRENT_BINARY_DIR}/${JTPLAY_CONTENT_ID}.pkg
