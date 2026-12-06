@@ -35,7 +35,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Homebrew
-          path: "build/*.pkg"
+          path: "build/jtplay-*.pkg"
           if-no-files-found: error
 
   # The PC build, and with it the tests of the plugin host (the console

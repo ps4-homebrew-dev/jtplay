@@ -181,6 +181,48 @@ if(ORBIS)
     pkg_check_modules(GL REQUIRED gl)
     pkg_check_modules(VULKAN REQUIRED vulkan)
 
+    # The package's version ("XX.YY" in param.sfo) from the git tag: v0.8 is
+    # 00.08, v1.12 is 01.12. A tag build on GitHub names its tag; elsewhere
+    # the nearest tag before HEAD (run cmake again after tagging), or 00.00
+    # where there is none (a shallow clone).
+    if("$ENV{GITHUB_REF_TYPE}" STREQUAL "tag")
+        set(JTPLAY_TAG "$ENV{GITHUB_REF_NAME}")
+    else()
+        execute_process(COMMAND git describe --tags --abbrev=0
+                        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                        OUTPUT_VARIABLE JTPLAY_TAG OUTPUT_STRIP_TRAILING_WHITESPACE
+                        ERROR_QUIET)
+        # Configured again when a tag comes or HEAD moves, so a build after
+        # tagging is named after the tag.
+        execute_process(COMMAND git rev-parse --absolute-git-dir
+                        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                        OUTPUT_VARIABLE git_dir OUTPUT_STRIP_TRAILING_WHITESPACE
+                        ERROR_QUIET)
+        if(git_dir)
+            foreach(ref HEAD refs/tags packed-refs)
+                if(EXISTS ${git_dir}/${ref})
+                    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${git_dir}/${ref})
+                endif()
+            endforeach()
+        endif()
+    endif()
+    # The package is named after it too: jtplay-v0.08.pkg.
+    set(major 0)
+    set(minor 0)
+    if(JTPLAY_TAG MATCHES "^v?([0-9]+)\\.([0-9]+)")
+        math(EXPR major "${CMAKE_MATCH_1}" OUTPUT_FORMAT DECIMAL)
+        math(EXPR minor "${CMAKE_MATCH_2}" OUTPUT_FORMAT DECIMAL)
+    endif()
+    if(minor LESS 10)
+        set(minor "0${minor}")
+    endif()
+    set(JTPLAY_VERSION_NAME "${major}.${minor}")
+    if(major LESS 10)
+        set(major "0${major}")
+    endif()
+    set(JTPLAY_PKG_VERSION "${major}.${minor}")
+    message(STATUS "jtplay: package version ${JTPLAY_PKG_VERSION}, jtplay-v${JTPLAY_VERSION_NAME}.pkg (tag '${JTPLAY_TAG}')")
+
     file(COPY ${CMAKE_SYSROOT}/usr/etc/ca-bundle.crt DESTINATION ${CMAKE_CURRENT_SOURCE_DIR})
 
     # A non-game application ("gdc"), which a PS5 running it as a PS4 app
@@ -189,10 +231,12 @@ if(ORBIS)
     # download data instead, mounted at /download0, where SDL2main puts the
     # XDG base directories (the cache, settings and library: see README).
     # Its size is in MiB; 1 GiB is the most param.sfo allows.
+    set(JTPLAY_CONTENT_ID IV0000-BREW04327_00-JTPLAY0000000000)
     orbis_add_pkg(jtplay
         TITLE jtplay
         TITLE_ID BREW04327
-        CONTENT_ID IV0000-BREW04327_00-JTPLAY0000000000
+        CONTENT_ID ${JTPLAY_CONTENT_ID}
+        VERSION ${JTPLAY_PKG_VERSION}
         CATEGORY gdc
         DOWNLOAD_DATA_SIZE 1024
         # 0x2 | 0x10000 (7 CPU mode) | 0x800000 (PS4 Pro mode)
@@ -200,4 +244,12 @@ if(ORBIS)
         ASSETS sce_sys assets fonts plugins ca-bundle.crt
         MODULES libEGL.so.1 libGL.so.1 libgallium-${EGL_VERSION}.so libvulkan.so.1
     )
+
+    # Create a symlink to the pkg with a nicer name
+    set(JTPLAY_PKG ${CMAKE_CURRENT_BINARY_DIR}/jtplay-v${JTPLAY_VERSION_NAME}.pkg)
+    add_custom_command(OUTPUT ${JTPLAY_PKG}
+        COMMAND ${CMAKE_COMMAND} -E create_symlink ${JTPLAY_CONTENT_ID}.pkg ${JTPLAY_PKG}
+        DEPENDS jtplay_pkg ${CMAKE_CURRENT_BINARY_DIR}/${JTPLAY_CONTENT_ID}.pkg
+        VERBATIM)
+    add_custom_target(jtplay_named_pkg ALL DEPENDS ${JTPLAY_PKG})
 endif()
