@@ -1,4 +1,5 @@
 #include "RmlUi_Backend.h"
+#include <cstring>
 #include "RmlUi_Platform_SDL.h"
 #include "RmlUi_Renderer_GL3.h"
 #include "RmlUi_Include_GL3.h"
@@ -168,6 +169,15 @@ bool Backend::Initialize(const char* window_name, int width, int height, bool al
 
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
+#if defined(__ORBIS__)
+	// jtplay: 10 bits per component, for less banding in video and for HDR10
+	// (see Backend::RequestHdr()).
+	SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 10);
+	SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 10);
+	SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 10);
+	SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
+#endif
+
 #if SDL_MAJOR_VERSION >= 3
 	const float window_size_scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
 	SDL_PropertiesID props = SDL_CreateProperties();
@@ -184,6 +194,17 @@ bool Backend::Initialize(const char* window_name, int width, int height, bool al
 #else
 	const Uint32 window_flags = (SDL_WINDOW_OPENGL | (allow_resize ? SDL_WINDOW_RESIZABLE : 0));
 	SDL_Window* window = SDL_CreateWindow(window_name, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, window_flags);
+#if defined(__ORBIS__)
+	if (!window)
+	{
+		// No 10-bit config: 8 bits, as before.
+		Rml::Log::Message(Rml::Log::LT_WARNING, "no 10-bit window (%s); 8 bits per component", SDL_GetError());
+		SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+		SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+		SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+		window = SDL_CreateWindow(window_name, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, window_flags);
+	}
+#endif
 	// SDL2 implicitly activates text input on window creation. Turn it off for now, it will be activated again e.g. when focusing a text input field.
 	SDL_StopTextInput();
 #endif
@@ -421,6 +442,7 @@ void Backend::BeginFrame(const std::function<void(int width, int height)>& under
 {
 	RMLUI_ASSERT(data);
 
+	data->render_interface.SetOutputPq(HdrActive());
 	data->render_interface.Clear();
 	if (underlay)
 	{
@@ -431,6 +453,83 @@ void Backend::BeginFrame(const std::function<void(int width, int height)>& under
 	}
 	data->render_interface.BeginFrame();
 }
+
+#if defined(__ORBIS__)
+#ifndef SDL_HINT_VIDEO_PS4_HDR
+	#define SDL_HINT_VIDEO_PS4_HDR "SDL_VIDEO_PS4_HDR"
+#endif
+
+// EGL, as SDL loaded it.
+namespace {
+
+using EglGetCurrentDisplayFn = void* (*)();
+using EglGetCurrentSurfaceFn = void* (*)(int32_t readdraw);
+using EglQuerySurfaceFn = unsigned (*)(void* display, void* surface, int32_t attribute, int32_t* value);
+using EglQueryStringFn = const char* (*)(void* display, int32_t name);
+
+constexpr int32_t kEglExtensions = 0x3055;
+constexpr int32_t kEglDraw = 0x3059;
+constexpr int32_t kEglGlColorspace = 0x309D;
+constexpr int32_t kEglGlColorspaceBt2020Pq = 0x3340;
+
+template <typename T>
+T EglFunction(const char* name)
+{
+	return reinterpret_cast<T>(SDL_GL_GetProcAddress(name));
+}
+
+} // namespace
+
+bool Backend::HdrAvailable()
+{
+	static int available = -1;
+	if (available < 0)
+	{
+		auto get_display = EglFunction<EglGetCurrentDisplayFn>("eglGetCurrentDisplay");
+		auto query_string = EglFunction<EglQueryStringFn>("eglQueryString");
+		const char* extensions = get_display && query_string ? query_string(get_display(), kEglExtensions) : nullptr;
+		int red = 0;
+		SDL_GL_GetAttribute(SDL_GL_RED_SIZE, &red);
+		available = extensions && std::strstr(extensions, "EGL_EXT_gl_colorspace_bt2020_pq") && red == 10;
+		Rml::Log::Message(Rml::Log::LT_INFO, "HDR10 output %s", available ? "available" : "not available");
+	}
+	return available > 0;
+}
+
+void Backend::RequestHdr(bool hdr)
+{
+	// Every frame; the hint only when it changes.
+	static int requested = -1;
+	if (requested == (int)hdr)
+		return;
+	requested = hdr;
+	SDL_SetHint(SDL_HINT_VIDEO_PS4_HDR, hdr ? "1" : "0");
+}
+
+bool Backend::HdrActive()
+{
+	static auto get_display = EglFunction<EglGetCurrentDisplayFn>("eglGetCurrentDisplay");
+	static auto get_surface = EglFunction<EglGetCurrentSurfaceFn>("eglGetCurrentSurface");
+	static auto query_surface = EglFunction<EglQuerySurfaceFn>("eglQuerySurface");
+	if (!get_display || !get_surface || !query_surface)
+		return false;
+	int32_t colorspace = 0;
+	return query_surface(get_display(), get_surface(kEglDraw), kEglGlColorspace, &colorspace) &&
+		colorspace == kEglGlColorspaceBt2020Pq;
+}
+#else
+bool Backend::HdrAvailable()
+{
+	return false;
+}
+
+void Backend::RequestHdr(bool) {}
+
+bool Backend::HdrActive()
+{
+	return false;
+}
+#endif
 
 void Backend::PresentFrame()
 {

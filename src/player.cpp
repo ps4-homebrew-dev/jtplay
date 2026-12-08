@@ -208,6 +208,7 @@ enum : uint64_t {
   kPropChapterList,
   kPropChapter,
   kPropMetadata,
+  kPropGamma,
 };
 
 const mpv_node* MapGet(const mpv_node* map, const char* key) {
@@ -395,7 +396,13 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
     // write each picture straight into the renderer's buffers (direct
     // rendering, below). A stream they cannot open goes to the rest of the
     // list; one the hardware refuses later is handed over by the decoder.
+    // The console's decoders first; mpv falls back to FFmpeg's own after
+    // them. h264_videodec2 leaves H.264 beyond 1080p at more than 30 fps to
+    // FFmpeg's decoder, as the console's doesn't keep up with it.
     {"vd", "h264_videodec2,hevc_videodec2", false},
+    // FFmpeg's own decoders on all the cores the application has, rather
+    // than as many as FFmpeg finds.
+    {"vd-lavc-threads", "7", false},
     // mpv thinks direct rendering is slow on Mesa's GL (zink) and turns it off;
     // on the console's unified memory it is not.
     {"vd-lavc-dr", "yes", false},
@@ -533,6 +540,7 @@ bool Player::Initialize(std::string& error, const std::string& fonts_dir) {
   mpv_observe_property(mpv_, kPropChapterList, "chapter-list", MPV_FORMAT_NODE);
   mpv_observe_property(mpv_, kPropChapter, "chapter", MPV_FORMAT_INT64);
   mpv_observe_property(mpv_, kPropMetadata, "metadata", MPV_FORMAT_NODE);
+  mpv_observe_property(mpv_, kPropGamma, "video-params/gamma", MPV_FORMAT_STRING);
 
   quitting_ = false;
   event_thread_ = std::thread(&Player::EventThread, this);
@@ -1072,6 +1080,13 @@ void Player::EventThread() {
         if (prop->format == MPV_FORMAT_NODE && prop->data)
           UpdateMetadata(static_cast<const mpv_node*>(prop->data));
         break;
+      case kPropGamma: {
+        // The video's transfer function; unavailable without video.
+        const char* gamma = prop->format == MPV_FORMAT_STRING && prop->data
+                              ? *static_cast<char* const*>(prop->data) : nullptr;
+        hdr_video_ = gamma && (!std::strcmp(gamma, "pq") || !std::strcmp(gamma, "hlg"));
+        break;
+      }
       }
       break;
     }
@@ -1380,8 +1395,10 @@ bool Player::EnsureVideoTarget(int width, int height) {
   if (!video_tex_)
     return false;
   glBindTexture(GL_TEXTURE_2D, video_tex_);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-               nullptr);
+  // 10 bits per component, as the window has on the console: HDR10 video
+  // needs them, and SDR video bands less.
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB10_A2, width, height, 0, GL_RGBA,
+               GL_UNSIGNED_INT_2_10_10_10_REV, nullptr);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glGenFramebuffers(1, &video_fbo_);
@@ -1427,6 +1444,20 @@ bool Player::RenderSpectrum(unsigned fbo) {
   return RenderTo(fbo, kSpectrumWidth, kSpectrumHeight);
 }
 
+void Player::SetHdrOutput(bool hdr) {
+  if (!mpv_ || hdr == hdr_output_)
+    return;
+  hdr_output_ = hdr;
+  // Not mpv_set_option_string, which waits for the core (see Blocking()).
+  const char* trc = hdr ? "pq" : "auto";
+  const char* prim = hdr ? "bt.2020" : "auto";
+  mpv_set_property_async(mpv_, 0, "target-trc", MPV_FORMAT_STRING, &trc);
+  mpv_set_property_async(mpv_, 0, "target-prim", MPV_FORMAT_STRING, &prim);
+  // A frame in the new color space, rather than the last one kept.
+  video_frame_ready_ = false;
+  std::fprintf(stderr, "video: %s output\n", hdr ? "HDR10" : "SDR");
+}
+
 bool Player::RenderTo(unsigned target, int width, int height) {
   // See RenderVideo.
   if (!render_ || !(active_ || opening_))
@@ -1436,6 +1467,9 @@ bool Player::RenderTo(unsigned target, int width, int height) {
   fbo.fbo = (int)target;
   fbo.w = width;
   fbo.h = height;
+  // The video target has 10 bits per component: mpv dithers to them.
+  if (target && target == video_fbo_)
+    fbo.internal_format = GL_RGB10_A2;
   int flip_y = 1;
   // The UI renders every frame anyway; mpv must not hold it up waiting for the
   // next video frame.

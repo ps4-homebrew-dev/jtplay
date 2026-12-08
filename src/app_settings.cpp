@@ -7,6 +7,7 @@
 #include <sstream>
 #include "app.h"
 #include "app_internal.h"
+#include "RmlUi/RmlUi_Backend.h"
 #include "browse/smb_source.h"
 #include "util/atomic_file.h"
 #include "browse/js_source.h"
@@ -127,6 +128,12 @@ void App::BuildSettings(std::vector<ui::SettingsPage::Item>& out) {
       screensaver_sec_ = kSaverMinutes[StepChoice(i, d, kSaverCount)] * 60.0;
       SaveSettings();
     }});
+  if (Backend::HdrAvailable())
+    out.push_back({"", "HDR video",
+      "HDR video (HDR10 and HLG) is shown in HDR: the screen switches to "
+      "HDR10 while it plays. Off shows it in SDR, tone mapped.",
+      [this] { return std::string(hdr_ ? "HDR" : "SDR"); },
+      [this](int) { hdr_ = !hdr_; SaveSettings(); }});
   out.push_back({"Library", "Forget Continue watching",
     "Empties the Continue watching row: what is in it starts from the "
     "beginning next time. Favorites stay. Asks first.",
@@ -322,6 +329,8 @@ void App::LoadSettings() {
       screensaver_sec_ = std::max(0.0, std::atof(value.c_str()));
     } else if (key == "mem_overlay") {
       mem_overlay_ = value == "1";
+    } else if (key == "hdr") {
+      hdr_ = value == "1";
     } else if (key == "options_hint") {
       options_hint_left_ = std::max(0, std::atoi(value.c_str()));
     } else if (key == "sub_scale") {
@@ -370,6 +379,7 @@ void App::SaveSettings() {
       << "sub_lang=" << sub_lang_ << "\n"
       << "screensaver=" << screensaver_sec_ << "\n"
       << "mem_overlay=" << (mem_overlay_ ? 1 : 0) << "\n"
+      << "hdr=" << (hdr_ ? 1 : 0) << "\n"
       << "options_hint=" << options_hint_left_ << "\n";
   for (const auto& setting : plugin_settings_->All())
     out << "plugin." << setting.first << "=" << setting.second << "\n";

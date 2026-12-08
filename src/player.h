@@ -121,6 +121,14 @@ public:
   bool HasSpectrum() const { return vis_aid_ >= 0 && (active_ || opening_); }
   bool RenderSpectrum(unsigned fbo);
 
+  // --- HDR ------------------------------------------------------------------
+  // The video playing is HDR (PQ or HLG).
+  bool IsHdrVideo() const { return hdr_video_.load() && (active_ || opening_) && !HasSpectrum(); }
+  // Main thread: whether the screen shows HDR10. mpv then renders the video
+  // for it (BT.2020 primaries, PQ), HLG included; otherwise HDR video is tone
+  // mapped to SDR.
+  void SetHdrOutput(bool hdr);
+
   // --- Transport ----------------------------------------------------------
   bool CanSeek() const { return seekable_; }
   // Position and duration in microseconds; -1 when unknown.
@@ -251,6 +259,8 @@ private:
   std::atomic<int64_t> duration_us_{-1};
   std::atomic<bool> duration_unreliable_{false};
   std::atomic<int> video_id_{-1};
+  std::atomic<bool> hdr_video_{false};
+  bool hdr_output_ = false;
   std::atomic<int> audio_id_{-1};
   std::atomic<int> sub_id_{-1};
   std::atomic<int64_t> buffered_us_{-1};

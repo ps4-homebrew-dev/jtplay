@@ -28,6 +28,10 @@ public:
 	// document up to it. 0: the viewport's.
 	void SetOutputSize(int width, int height);
 
+	// jtplay: the backbuffer is in HDR10 (BT.2020, PQ): EndFrame() converts
+	// the document to it.
+	void SetOutputPq(bool pq);
+
 	// Sets up OpenGL states for taking rendering commands from RmlUi.
 	void BeginFrame();
 	// Draws the result to the backbuffer and restores OpenGL state.
@@ -121,6 +125,7 @@ private:
 	int viewport_offset_y = 0;
 	int output_width = 0;
 	int output_height = 0;
+	bool output_pq = false;
 
 	Rml::CompiledGeometryHandle fullscreen_quad_geometry = {};
 

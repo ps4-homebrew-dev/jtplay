@@ -16,6 +16,7 @@
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
 
 #include "app.h"
+#include "RmlUi/RmlUi_Backend.h"
 #include "app_internal.h"
 #include "artcache.h"
 #include "browse/dlna_source.h"
@@ -640,6 +641,10 @@ void App::FramePresented() {
 
 void App::RenderVideo(int width, int height) {
   player_->ServeRenderer();
+  // HDR10 while HDR video plays. The window switches after the swap that
+  // follows the request; mpv renders for what the window is in now.
+  Backend::RequestHdr(hdr_ && player_->IsHdrVideo() && Backend::HdrAvailable());
+  player_->SetHdrOutput(Backend::HdrActive());
   // Audio-only: the visualizer is the picture, full screen and behind the
   // menus. It also covers the moment before the player is up, so the screen
   // never flashes black.

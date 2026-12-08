@@ -698,6 +698,10 @@ private:
   bool bind_browse_signin_ = false;
   bool bind_watching_ = false;     // a playback session is on
   bool bind_fullscreen_ = false;   // ... and has the screen (chrome hidden)
+  // --- HDR (app.cpp; Settings > Screen) -------------------------------------
+  // HDR video in HDR10 where the screen takes it; else tone mapped to SDR.
+  bool hdr_ = true;
+
   // --- Memory overlay (app.cpp; Settings > Diagnostics) ---------------------
   // The libc heap and flexible memory in the corner, to watch for leaks.
   bool mem_overlay_ = false;

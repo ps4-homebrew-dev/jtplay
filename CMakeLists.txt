@@ -233,8 +233,9 @@ if(ORBIS)
         VERSION ${JTPLAY_PKG_VERSION}
         CATEGORY gdc
         DOWNLOAD_DATA_SIZE 1024
-        # 0x2 | 0x10000 (7 CPU mode) | 0x800000 (PS4 Pro mode)
-        ATTRIBUTE 8454146
+        # 0x2 | 0x10000 (7 CPU mode) | 0x800000 (PS4 Pro mode) | 0x20000000
+        # (HDR; shadPS4 offers HDR10 output only to applications with it)
+        ATTRIBUTE 545325058
         ASSETS sce_sys assets fonts plugins ca-bundle.crt
         MODULES libEGL.so.1 libGL.so.1 libgallium-${EGL_VERSION}.so libvulkan.so.1
     )

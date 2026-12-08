@@ -201,6 +201,42 @@ void main() {
 	finalColor = texture(_tex, fragTexCoord);
 }
 )";
+// jtplay: the document drawn over HDR10 video, onto a backbuffer in HDR10.
+// The layer holds premultiplied sRGB; the output is BT.2020 primaries with
+// the PQ curve, the document's white at 203 cd/m2 (ITU-R BT.2408's graphics
+// white), premultiplied again so it blends over the video as before.
+static const char* shader_frag_output_pq = RMLUI_SHADER_HEADER R"(
+uniform sampler2D _tex;
+in vec2 fragTexCoord;
+out vec4 finalColor;
+
+const float kWhite = 203.0 / 10000.0;
+const mat3 kBt709ToBt2020 = mat3(
+	0.627404, 0.069097, 0.016391,
+	0.329283, 0.919540, 0.088013,
+	0.043313, 0.011362, 0.895595);
+
+vec3 SrgbToLinear(vec3 c) {
+	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+vec3 LinearToPq(vec3 l) {
+	const float m1 = 0.1593017578125;
+	const float m2 = 78.84375;
+	const float c1 = 0.8359375;
+	const float c2 = 18.8515625;
+	const float c3 = 18.6875;
+	vec3 p = pow(max(l, vec3(0.0)), vec3(m1));
+	return pow((c1 + c2 * p) / (1.0 + c3 * p), vec3(m2));
+}
+
+void main() {
+	vec4 c = texture(_tex, fragTexCoord);
+	vec3 rgb = c.a > 0.0 ? c.rgb / c.a : vec3(0.0);
+	vec3 pq = LinearToPq(kBt709ToBt2020 * SrgbToLinear(clamp(rgb, 0.0, 1.0)) * kWhite);
+	finalColor = vec4(pq * c.a, c.a);
+}
+)";
 static const char* shader_frag_color_matrix = RMLUI_SHADER_HEADER R"(
 uniform sampler2D _tex;
 uniform mat4 _color_matrix;
@@ -296,6 +332,7 @@ enum class ProgramId {
 	BlendMask,
 	Blur,
 	DropShadow,
+	OutputPq,
 	Count,
 };
 enum class VertShaderId {
@@ -314,6 +351,7 @@ enum class FragShaderId {
 	BlendMask,
 	Blur,
 	DropShadow,
+	OutputPq,
 	Count,
 };
 enum class UniformId {
@@ -380,6 +418,7 @@ static const FragShaderDefinition frag_shader_definitions[] = {
 	{FragShaderId::BlendMask,   "blend_mask",   shader_frag_blend_mask},
 	{FragShaderId::Blur,        "blur",         shader_frag_blur},
 	{FragShaderId::DropShadow,  "drop_shadow",  shader_frag_drop_shadow},
+	{FragShaderId::OutputPq,    "output_pq",    shader_frag_output_pq},
 };
 static const ProgramDefinition program_definitions[] = {
 	{ProgramId::Color,       "color",        VertShaderId::Main,        FragShaderId::Color},
@@ -391,6 +430,7 @@ static const ProgramDefinition program_definitions[] = {
 	{ProgramId::BlendMask,   "blend_mask",   VertShaderId::Passthrough, FragShaderId::BlendMask},
 	{ProgramId::Blur,        "blur",         VertShaderId::Blur,        FragShaderId::Blur},
 	{ProgramId::DropShadow,  "drop_shadow",  VertShaderId::Passthrough, FragShaderId::DropShadow},
+	{ProgramId::OutputPq,    "output_pq",    VertShaderId::Passthrough, FragShaderId::OutputPq},
 };
 // clang-format on
 
@@ -816,6 +856,11 @@ void RenderInterface_GL3::SetOutputSize(int width, int height)
 	output_height = height;
 }
 
+void RenderInterface_GL3::SetOutputPq(bool pq)
+{
+	output_pq = pq;
+}
+
 void RenderInterface_GL3::BeginFrame()
 {
 	RMLUI_ASSERT(viewport_width >= 1 && viewport_height >= 1);
@@ -923,7 +968,7 @@ void RenderInterface_GL3::EndFrame()
 	// Instead, if we had a transparent destination that didn't use premultiplied alpha, we would need to perform a manual un-premultiplication step.
 	glActiveTexture(GL_TEXTURE0);
 	Gfx::BindTexture(fb_postprocess);
-	UseProgram(ProgramId::Passthrough);
+	UseProgram(output_pq ? ProgramId::OutputPq : ProgramId::Passthrough);
 	DrawFullscreenQuad();
 
 	render_layers.EndFrame();

@@ -41,4 +41,12 @@ void BeginFrame(const std::function<void(int width, int height)>& underlay = nul
 // Presents the rendered frame to the screen, call after rendering the RmlUi context.
 void PresentFrame();
 
+// jtplay: HDR10 output, on the PS4 (SDL_HINT_VIDEO_PS4_HDR). Whether the
+// screen takes it; asks for it or for SDR, which the window switches to after
+// the next PresentFrame(); and whether the backbuffer is in HDR10 now (the
+// document is converted to it by itself).
+bool HdrAvailable();
+void RequestHdr(bool hdr);
+bool HdrActive();
+
 } // namespace Backend
